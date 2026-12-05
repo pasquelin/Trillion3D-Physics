@@ -1,0 +1,10 @@
+# Printed by the engine's `scripts/build/generate-shared-rules.ts`, never by hand: GitHub folds
+# them in a diff.
+src/layout.h linguist-generated
+src/hypot.h linguist-generated
+src/waveModel.h linguist-generated
+# The engine compiler's hashed inputs, checked out with LF line ends on every host: a CR LF
+# checkout (Windows' core.autocrlf) would hash other bytes for the same tree.
+CMakeLists.txt text eol=lf
+cook/*.cpp text eol=lf
+src/*.h text eol=lf
