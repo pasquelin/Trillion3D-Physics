@@ -1,8 +1,10 @@
-# Builds Jolt Physics (pinned submodule `JoltPhysics/`) and this package's flat batched C API into
-# one standalone WebAssembly module: `joltPhysics.wasm`, or with `-DTHREADS=ON`
-# `joltPhysicsThreads.wasm` (atomics, bulk memory, shared memory, Jolt's thread pool). Driven by `scripts/build/build-physics-wasm.ts`;
-# needs emscripten (`emcmake cmake`). No JavaScript glue is produced or kept: the engine's own
-# loader (`packages/sdk-browser/src/physics/joltModule.ts`) instantiates the module.
+# Builds Jolt Physics (pinned submodule `JoltPhysics/`) and this repository's flat batched C API.
+# With emscripten (`emcmake cmake`), one standalone WebAssembly module: `joltPhysics.wasm`, or with
+# `-DTHREADS=ON` `joltPhysicsThreads.wasm` (atomics, bulk memory, shared memory, Jolt's thread
+# pool), driven by the engine's `scripts/build/build-physics-wasm.ts`. No JavaScript glue is
+# produced or kept: the engine's own loader (`packages/sdk-browser/src/physics/joltModule.ts`)
+# instantiates the module. With a native compiler, the static library `trillion3dPhysics` (the same
+# C API, for a native application) and the native bench `joltBench`.
 cmake_minimum_required(VERSION 3.20)
 project(PhysicsJoltWasm CXX)
 
@@ -10,7 +12,7 @@ set(CMAKE_CXX_STANDARD 17)
 option(THREADS "Build the threaded module (shared memory, Jolt's thread pool)" OFF)
 # The bench's per-phase profile (`bench/profile.cpp`): never in a shipped module.
 option(PROFILE "Time Jolt's profiled scopes, for the bench" OFF)
-# The compiler's native cook (`cook/cook.cpp`), linked by `packages/asset-compiler-rust/build.rs`:
+# The compiler's native cook (`cook/cook.cpp`), linked by the engine's `packages/asset-compiler-rust/build.rs`:
 # plain objects (no link-time bitcode), position independent, same Jolt settings as the web module.
 option(COOK "Build the native cook library for the compiler" OFF)
 if (PROFILE)
@@ -57,18 +59,32 @@ if (COOK)
   target_link_libraries(joltCook PUBLIC Jolt)
   return()
 endif ()
+# The flat C API's sources, shared by the web module, the native library and the native bench.
+set(PHYSICS_SOURCES src/world.cpp src/filters.cpp src/contacts.cpp src/commands.cpp src/shapes.cpp src/report.cpp src/restore.cpp src/carry.cpp src/overlap.cpp src/character.cpp
+  src/buoyancy.cpp src/submerged.cpp src/polyVolume.cpp src/joints.cpp src/jointHolds.cpp src/jointSettings.cpp src/jointMotors.cpp src/keptPath.cpp src/vehicles.cpp src/vehicleSettings.cpp src/vehicleTune.cpp src/vehicleWheelsTune.cpp src/vehicleDrive.cpp src/soft.cpp src/softContacts.cpp src/waterPlanes.cpp src/roundVolume.cpp src/ragdoll.cpp src/ragdollDrive.cpp src/ragdollGrounded.cpp src/ragdollReflexes.cpp src/ragdollBalance.cpp src/ragdollStep.cpp src/ragdollBrace.cpp src/ragdollLying.cpp src/ragdollPassive.cpp src/ragdollEdge.cpp src/ragdollWall.cpp src/ragdollWindmill.cpp src/ragdollRoll.cpp src/ragdollLook.cpp src/ragdollAim.cpp src/ragdollGrab.cpp src/ragdollTargets.cpp src/ragdollShot.cpp src/ragdollActs.cpp src/ragdollActsStand.cpp src/ragdollActsHang.cpp src/ragdollActsObjects.cpp src/ragdollActsBodies.cpp src/ragdollActsWall.cpp src/ragdollRise.cpp src/ragdollCrawl.cpp src/ragdollGround.cpp src/ragdollFracture.cpp src/ragdollJointPose.cpp src/ragdollActsRide.cpp src/ragdollTear.cpp src/ragdollHeld.cpp src/ragdollActsMedia.cpp src/terrain.cpp src/terrainLift.cpp src/terrainWheels.cpp)
 if (NOT EMSCRIPTEN)
+  # Jolt is built without RTTI: a constraint of ours derived from its classes (`keptPath.cpp`) too.
+  if (MSVC)
+    set(NATIVE_OPTIONS /GR-)
+  else ()
+    set(NATIVE_OPTIONS -O3 -fno-rtti)
+  endif ()
+  # The C API compiled once, for the library and the bench.
+  add_library(trillion3dPhysicsObjects OBJECT ${PHYSICS_SOURCES})
+  target_link_libraries(trillion3dPhysicsObjects PUBLIC Jolt)
+  target_compile_options(trillion3dPhysicsObjects PRIVATE ${NATIVE_OPTIONS})
+  # The native library: the same C API as the web module, linked by a native application.
+  add_library(trillion3dPhysics STATIC $<TARGET_OBJECTS:trillion3dPhysicsObjects>)
+  target_include_directories(trillion3dPhysics PUBLIC src)
+  target_link_libraries(trillion3dPhysics PUBLIC Jolt)
   # The native bench (`bench/native.cpp`), for comparison with the web module; never shipped.
-  add_executable(joltBench bench/native.cpp src/world.cpp src/filters.cpp src/contacts.cpp src/commands.cpp src/shapes.cpp src/report.cpp src/restore.cpp src/carry.cpp src/overlap.cpp src/character.cpp
-    src/buoyancy.cpp src/submerged.cpp src/polyVolume.cpp src/joints.cpp src/jointHolds.cpp src/jointSettings.cpp src/jointMotors.cpp src/keptPath.cpp src/vehicles.cpp src/vehicleSettings.cpp src/vehicleTune.cpp src/vehicleWheelsTune.cpp src/vehicleDrive.cpp src/soft.cpp src/softContacts.cpp src/waterPlanes.cpp src/roundVolume.cpp
-    src/ragdoll.cpp src/ragdollDrive.cpp src/ragdollGrounded.cpp src/ragdollReflexes.cpp src/ragdollBalance.cpp src/ragdollStep.cpp src/ragdollBrace.cpp src/ragdollLying.cpp src/ragdollPassive.cpp src/ragdollEdge.cpp src/ragdollWall.cpp src/ragdollWindmill.cpp src/ragdollRoll.cpp src/ragdollLook.cpp src/ragdollAim.cpp src/ragdollGrab.cpp src/ragdollTargets.cpp src/ragdollShot.cpp src/ragdollActs.cpp src/ragdollActsStand.cpp src/ragdollActsHang.cpp src/ragdollActsObjects.cpp src/ragdollActsBodies.cpp src/ragdollActsWall.cpp src/ragdollRise.cpp src/ragdollCrawl.cpp src/ragdollGround.cpp src/ragdollFracture.cpp src/ragdollJointPose.cpp src/ragdollActsRide.cpp src/ragdollTear.cpp src/ragdollHeld.cpp src/ragdollActsMedia.cpp src/terrain.cpp src/terrainLift.cpp src/terrainWheels.cpp ${PROFILE_SOURCES})
+  add_executable(joltBench bench/native.cpp $<TARGET_OBJECTS:trillion3dPhysicsObjects> ${PROFILE_SOURCES})
   target_link_libraries(joltBench PRIVATE Jolt)
-  target_compile_options(joltBench PRIVATE -O3 -fno-rtti)
+  target_compile_options(joltBench PRIVATE ${NATIVE_OPTIONS})
   return()
 endif ()
 
-add_executable(${NAME} src/world.cpp src/filters.cpp src/contacts.cpp src/commands.cpp src/shapes.cpp src/report.cpp src/restore.cpp src/carry.cpp src/overlap.cpp src/character.cpp
-  src/buoyancy.cpp src/submerged.cpp src/polyVolume.cpp src/joints.cpp src/jointHolds.cpp src/jointSettings.cpp src/jointMotors.cpp src/keptPath.cpp src/vehicles.cpp src/vehicleSettings.cpp src/vehicleTune.cpp src/vehicleWheelsTune.cpp src/vehicleDrive.cpp src/soft.cpp src/softContacts.cpp src/waterPlanes.cpp src/roundVolume.cpp src/ragdoll.cpp src/ragdollDrive.cpp src/ragdollGrounded.cpp src/ragdollReflexes.cpp src/ragdollBalance.cpp src/ragdollStep.cpp src/ragdollBrace.cpp src/ragdollLying.cpp src/ragdollPassive.cpp src/ragdollEdge.cpp src/ragdollWall.cpp src/ragdollWindmill.cpp src/ragdollRoll.cpp src/ragdollLook.cpp src/ragdollAim.cpp src/ragdollGrab.cpp src/ragdollTargets.cpp src/ragdollShot.cpp src/ragdollActs.cpp src/ragdollActsStand.cpp src/ragdollActsHang.cpp src/ragdollActsObjects.cpp src/ragdollActsBodies.cpp src/ragdollActsWall.cpp src/ragdollRise.cpp src/ragdollCrawl.cpp src/ragdollGround.cpp src/ragdollFracture.cpp src/ragdollJointPose.cpp src/ragdollActsRide.cpp src/ragdollTear.cpp src/ragdollHeld.cpp src/ragdollActsMedia.cpp src/terrain.cpp src/terrainLift.cpp src/terrainWheels.cpp src/heap.cpp ${SOURCES} ${PROFILE_SOURCES})
+add_executable(${NAME} ${PHYSICS_SOURCES} src/heap.cpp ${SOURCES} ${PROFILE_SOURCES})
 target_link_libraries(${NAME} PRIVATE Jolt)
 set_target_properties(${NAME} PROPERTIES SUFFIX ".wasm")
 # Jolt is built without RTTI: a constraint of ours derived from its classes (`keptPath.cpp`) too.
