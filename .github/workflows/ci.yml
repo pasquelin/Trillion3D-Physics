@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+    types: [opened, synchronize, reopened]
+  # `develop` only: a branch is proved by its pull request's run, which proves the merge with
+  # `develop`; `develop`'s own run is the record that the branch is green.
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+# One group per event and ref; a new run supersedes the older one of its group, but a running
+# `develop` run is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+
+permissions:
+  contents: read
+
+env:
+  # The emscripten the engine's committed modules are built with: the same version gives the same
+  # bytes (README, "The web module").
+  EMSDK_VERSION: 6.0.10
+
+jobs:
+  # The two web modules, as the engine builds them (`scripts/build/build-physics-wasm.ts`): Ninja,
+  # `Distribution`, single-threaded then threaded, each checked for SIMD and against relaxed SIMD,
+  # whose rounding is implementation-defined. Their SHA-256 are printed for the pull request.
+  webassembly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: emscripten ${{ env.EMSDK_VERSION }}
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+      - name: Build and check the modules
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          objdump="$(em-config LLVM_ROOT)/llvm-objdump"
+          for variant in joltPhysics:OFF joltPhysicsThreads:ON; do
+            name="${variant%%:*}"
+            emcmake cmake -G Ninja -S . -B "build/$name" -DCMAKE_BUILD_TYPE=Distribution "-DTHREADS=${variant##*:}"
+            cmake --build "build/$name" --target "$name"
+            module="build/$name/$name.wasm"
+            code="$("$objdump" -d "$module")"
+            if grep -Eq '\brelaxed_' <<<"$code"; then echo "$module: relaxed SIMD present"; exit 1; fi
+            if ! grep -Eq '\bf32x4\.' <<<"$code"; then echo "$module: simd128 missing"; exit 1; fi
+            sha256sum "$module"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-modules
+          path: build/*/*.wasm
+
+  # The native library, the bench that links its objects, and the compiler's cook with the flags
+  # the engine's compiler gives it (`packages/asset-compiler-rust/build.rs`); then the bench's
+  # command-file reader, compiled and run on its edge cases.
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Library and bench
+        run: |
+          cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Distribution
+          cmake --build build/native --target trillion3dPhysics joltBench --parallel
+      - name: Cook
+        run: |
+          cmake -S . -B build/cook -DCOOK=ON -DCMAKE_BUILD_TYPE=Distribution \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCROSS_PLATFORM_DETERMINISTIC=ON \
+            -DUSE_STATIC_MSVC_RUNTIME_LIBRARY=OFF -DUSE_AVX=OFF -DUSE_AVX2=OFF -DUSE_LZCNT=OFF \
+            -DUSE_TZCNT=OFF -DUSE_F16C=OFF -DUSE_FMADD=OFF
+          cmake --build build/cook --target joltCook --parallel
+      - run: node --test bench/commands.test.ts
+
+  # The one required check of `.github/ruleset.json`: a single stable name whatever the jobs above
+  # are split into. A job that failed, was cancelled or never ran fails it.
+  validate:
+    needs: [webassembly, native]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job green
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")'
