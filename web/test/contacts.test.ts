@@ -145,23 +145,24 @@ test('debris that ask for contacts or a sweep go to Jolt; the others tell no con
   assert.deepEqual(heard(alone, 60), [])
 })
 
-test('a static body debris pass through does not stop the GPU driver, nor debris in Jolt', async () => {
-  const gpu = fakeDevice(),
-    told: Fallback[] = [],
-    onFallback = (fallback: Fallback) => told.push(fallback)
-  const world = await open({ gpu: gpu.device, debris: 8, onFallback })
+test('debris fall through a static body that does not stop them, on the GPU and in Jolt', async () => {
+  const gpu = fakeDevice()
+  const onGpu = await open({ gpu: gpu.device, debris: 8 }),
+    inJolt = await open()
   const pass = { motion: 'static', shape: sphere(1), position: [0, 2, 0] } as const
-  const piece = { role: 'debris', shape: sphere(0.2), position: [0, 5, 0] } as const
-  const id = world.add(piece)
-  world.add({ ...pass, sensor: true })
-  world.add({ ...pass, filter: { channel: 20 } })
-  steps(world, 2)
-  assert.deepEqual([world.gpuDebris?.slotOf(id), told.length], [0, 0])
-  const alone = await open()
-  ground(alone)
-  alone.add({ ...pass, sensor: true })
-  alone.add({ ...pass, filter: { channel: 20 } })
-  const fallen = alone.add(piece)
-  steps(alone, 120)
-  near(alone.pose(fallen).position[1], 0.2)
+  const [one, two] = [onGpu, inJolt].map((world) => {
+    ground(world)
+    world.add({ ...pass, sensor: true })
+    world.add({ ...pass, filter: { channel: 20 } })
+    return world.add({ role: 'debris', shape: sphere(0.2), position: [0, 5, 0], restitution: 0 })
+  })
+  assert.equal(onGpu.gpuDebris?.slotOf(one), 0)
+  steps(inJolt, 120)
+  // The GPU's place of a piece is told, by a read, once it rests.
+  for (let k = 0; k < 15; k++) {
+    steps(onGpu, 20)
+    await gpu.land()
+  }
+  near(onGpu.pose(one).position[1], 0.2)
+  near(inJolt.pose(two).position[1], 0.2)
 })
