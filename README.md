@@ -55,12 +55,14 @@ The numbers below cover the `debris` role only, on one GPU. Other GPU makers are
 
 | Debris | Jolt, 4 threads | GPU | GPU faster by |
 |---|---|---|---|
-| 1,000 | not quoted | not quoted | 4.2 to 6.3 times |
+| 1,000 | 0.48 to 0.58 ms a step | 0.09 to 0.14 ms a step | 4.2 to 6.3 times |
 | 10,000 | 4.12 to 5.04 ms a step | 0.13 to 0.29 ms a step | 17.5 to 33.7 times |
-| 50,000 | not quoted | not quoted | 69.9 to 95.3 times |
+| 50,000 | 20.9 to 25.5 ms a step | 0.26 to 0.36 ms a step | 69.9 to 95.3 times |
 
 At 10,000 debris, the GPU 95th percentile is at most 0.38 ms. The worst single step is 4.4 ms. All
 bodies came to rest. None ended under the floor.
+
+These debris meet the static world only, on both drivers. They do not meet each other.
 
 No GPU proof has run from this repository yet. No browser has loaded the package yet.
 
