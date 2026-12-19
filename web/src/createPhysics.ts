@@ -1,0 +1,48 @@
+import { createDebrisDriver, DEBRIS_DRIVER } from '../../drivers/debris-gpu/debrisDriver.ts'
+import type { BodyOptions } from './body.ts'
+import type { Driver } from './driver.ts'
+import { createJoltDriver, type JoltDriverOptions } from './jolt/joltDriver.ts'
+import { STEP } from './settings.ts'
+import { packagedWasm } from './wasm.ts'
+import { createWorld, type Fallback } from './world.ts'
+
+export type PhysicsOptions = Partial<JoltDriverOptions> & {
+  /** The host's own device, which it keeps: debris are stepped on it. */
+  gpu?: GPUDevice
+  /** The most debris at once on the GPU. */
+  debris?: number
+  /** Told when bodies do not run where their role prefers, once a reason: no GPU device, one lost
+   *  while it ran, a static shape the GPU has no exact triangles for. */
+  onFallback?: (fallback: Fallback) => void
+}
+
+export type Physics = Awaited<ReturnType<typeof createPhysics>>
+
+/** A world of bodies, each run by the driver its role routes it to. */
+export async function createPhysics(options: PhysicsOptions = {}) {
+  const { gpu, debris: capacity, onFallback, ...own } = options,
+    missing: Record<string, string> = {}
+  const jolt = await createJoltDriver({ ...own, wasm: own.wasm ?? (await packagedWasm()) })
+  const debris = gpu
+    ? await createDebrisDriver({ device: gpu, capacity, gravity: own.gravity }).catch(
+        (error: unknown) => {
+          missing[DEBRIS_DRIVER] = error instanceof Error ? error.message : String(error)
+          return undefined
+        },
+      )
+    : undefined
+  if (!gpu) missing[DEBRIS_DRIVER] = 'the host gave no GPU device'
+  const drivers: Driver[] = debris ? [debris, jolt] : [jolt]
+  const world = createWorld({ drivers, missing, onFallback })
+  return {
+    ...world,
+    add: (body: BodyOptions) => world.add(body),
+    /** One fixed step, of a sixtieth of a second by default. */
+    step: (seconds = STEP) => world.step(seconds),
+    /** The Jolt module and its raw command words, for the roles with no page yet
+     *  (`trillion3d-physics/jolt`). */
+    jolt,
+    /** Where the GPU holds the debris, none without one: what a host draws the flying ones from. */
+    gpuDebris: debris && { records: debris.records, slotOf: debris.slotOf },
+  }
+}
