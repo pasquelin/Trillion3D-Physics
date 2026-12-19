@@ -16,10 +16,12 @@ const ABOUT = {
 export function rolesFrom(text: string): Table {
   const table = JSON.parse(text) as Table
   for (const [name, { drivers, meets }] of Object.entries(table)) {
-    if (!/^[a-z]+$/.test(name)) throw new Error(`role "${name}": its name is not one lower case word`)
+    if (!/^[a-z]+$/.test(name))
+      throw new Error(`role "${name}": its name is not one lower case word`)
     if (!drivers.length || new Set(drivers).size !== drivers.length)
       throw new Error(`role "${name}": its drivers are none, or one is named twice`)
-    if (meets !== 'all' && meets !== 'static') throw new Error(`role "${name}": it meets "${meets}"`)
+    if (meets !== 'all' && meets !== 'static')
+      throw new Error(`role "${name}": it meets "${meets}"`)
   }
   if (!table.prop) throw new Error('the role of a body that names none, "prop", is missing')
   return table
