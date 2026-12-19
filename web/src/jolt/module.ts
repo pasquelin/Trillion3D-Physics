@@ -41,6 +41,9 @@ interface JoltExports {
   jolt_overlap_buffer(): number
   jolt_overlap(): number
   jolt_overlap_hits(): number
+  jolt_shape_triangles(handle: number): number
+  jolt_shape_triangle_buffer(): number
+  jolt_shape_triangles_release(): void
 }
 
 /** What one world may take. */
@@ -162,6 +165,14 @@ export async function openJolt(
       const count = jolt.jolt_overlap(),
         hits = new Uint32Array(memory.buffer, jolt.jolt_overlap_hits(), count * OVERLAP_HIT_WORDS)
       return Array.from({ length: count }, (_, k) => hits[k * OVERLAP_HIT_WORDS])
+    },
+    /** The triangles of the cooked shape `handle` (`OP.restore`), nine floats each, in metres in its
+     *  own frame; none when the handle is unknown. */
+    shapeTriangles(handle: number) {
+      const count = jolt.jolt_shape_triangles(handle),
+        corners = new Float32Array(memory.buffer, jolt.jolt_shape_triangle_buffer(), count * 9).slice()
+      jolt.jolt_shape_triangles_release()
+      return corners
     },
     /** The budgets the last step's collision ran out of. */
     overflow() {
