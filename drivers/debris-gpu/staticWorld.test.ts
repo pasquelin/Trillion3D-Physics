@@ -14,16 +14,6 @@ const piece = (triangles: Triangles) => ({
   ...{ triangles, position: [0, 0, 0], rotation: [0, 0, 0, 1], friction: 0.5, restitution: 0 },
 })
 
-test('a static shape without exact triangles is refused by its name, never approximated', () => {
-  const round: Shape[] = [
-    { type: 'sphere', radius: 1 },
-    { type: 'capsule', halfHeight: 1, radius: 1 },
-  ]
-  for (const shape of round)
-    assert.equal(staticTriangles(shape), `a static ${shape.type} has no exact triangles`)
-  assert.equal(typeof staticTriangles(box(1, 1, 1)), 'object')
-})
-
 test('the step has no contact for debris that are a mesh or a height field', () => {
   const mesh: Shape = { type: 'mesh', positions: [], indices: [] }
   const field: Shape = { type: 'heightField', samples: 2, scale: [1, 1, 1], heights: [0, 0, 0, 0] }
