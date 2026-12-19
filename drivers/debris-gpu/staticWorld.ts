@@ -74,23 +74,52 @@ function normalsOf(corners: Float32Array) {
   return normals
 }
 
+/** The number of each corner's place: two corners at the same place have the same one. */
+function placeNumbers(corners: Float32Array) {
+  const count = corners.length / 3,
+    // Adding zero makes a negative zero the other one, which has the same place but not the same bits.
+    values = corners.map((v) => v + 0),
+    bits = new Uint32Array(values.buffer),
+    numbers = new Uint32Array(count)
+  let slots = 8
+  while (slots < 2 * count) slots *= 2
+  // A slot holds one more than the first corner found at its place, zero when it is free.
+  const table = new Uint32Array(slots)
+  for (let k = 0; k < count; k++) {
+    const at = 3 * k
+    let hash = Math.imul(bits[at], 0x9e3779b1) ^ Math.imul(bits[at + 1], 0x85ebca77)
+    hash = Math.imul(hash ^ (hash >>> 15) ^ Math.imul(bits[at + 2], 0xc2b2ae3d), 0x27d4eb2f)
+    let slot = (hash ^ (hash >>> 15)) & (slots - 1)
+    for (; table[slot]; slot = (slot + 1) & (slots - 1)) {
+      const first = 3 * (table[slot] - 1)
+      if (bits[first] === bits[at] && bits[first + 1] === bits[at + 1] && bits[first + 2] === bits[at + 2])
+        break
+    }
+    table[slot] ||= k + 1
+    numbers[k] = table[slot] - 1
+  }
+  return numbers
+}
+
 /** The active edges of each triangle, a bit an edge: one no other triangle shares, or one its two
  *  faces turn outwards at by more than `FLAT_COS`. A body never catches on the others. */
 function activeEdges(corners: Float32Array, normals: Float32Array) {
   const count = normals.length / 3,
     active = new Uint8Array(count).fill(7),
-    open = new Map<string, number>()
-  const key = (k: number) => `${corners[3 * k]},${corners[3 * k + 1]},${corners[3 * k + 2]}`
+    places = placeNumbers(corners),
+    // An edge's key, from its two ends: exact in a double, whatever the triangles a buffer holds.
+    open = new Map<number, number>()
   for (let t = 0; t < count; t++)
     for (let e = 0; e < 3; e++) {
-      const from = key(3 * t + e),
-        to = key(3 * t + ((e + 1) % 3)),
-        other = open.get(`${to}|${from}`)
+      const from = places[3 * t + e],
+        to = places[3 * t + ((e + 1) % 3)],
+        back = to * places.length + from,
+        other = open.get(back)
       if (other === undefined) {
-        open.set(`${from}|${to}`, 3 * t + e)
+        open.set(from * places.length + to, 3 * t + e)
         continue
       }
-      open.delete(`${to}|${from}`)
+      open.delete(back)
       const s = Math.floor(other / 3),
         far = 3 * (3 * s + (((other % 3) + 2) % 3)),
         on = 3 * (3 * t + e)
