@@ -94,8 +94,8 @@ test('it refuses what it would do wrongly: a mesh, a body that meets others, one
 test('a static shape it cannot meet stops it for as long as that shape is there', async () => {
   const { driver } = await opened()
   assert.equal(driver.stopped(), undefined)
-  driver.addStatic(9, still({ type: 'sphere', radius: 1 }))
-  assert.equal(driver.stopped(), 'a static sphere has no exact triangles')
+  driver.addStatic(9, still({ type: 'hull', points: [0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1] }))
+  assert.equal(driver.stopped(), 'a static hull has no volume')
   driver.removeStatic(9)
   assert.equal(driver.stopped(), undefined)
 })

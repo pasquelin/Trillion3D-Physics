@@ -1,26 +1,10 @@
-// The facade on the real Jolt module, `build/joltPhysics.wasm` (`npm run build`, or a module of the
-// same word layout copied there).
+// The facade on the real Jolt module: bodies, roles and what happens when a driver is missing.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { fakeDevice } from '../../drivers/debris-gpu/fakeDevice.fixture.ts'
-import { createPhysics, type Fallback, type PhysicsOptions, type Shape } from '../src/index.ts'
+import type { Fallback, Shape } from '../src/index.ts'
 import { BODY_INDEX, OP } from '../src/jolt/index.ts'
-
-const wasm = readFileSync(new URL('../build/joltPhysics.wasm', import.meta.url))
-const open = (options: PhysicsOptions = {}) =>
-  createPhysics({ wasm, bodies: 1024, memoryBytes: 64 << 20, ...options })
-type World = Awaited<ReturnType<typeof open>>
-
-const box = (x: number, y: number, z: number): Shape => ({ type: 'box', halfExtents: [x, y, z] })
-const sphere = (radius: number): Shape => ({ type: 'sphere', radius })
-const ground = (world: World) =>
-  world.add({ motion: 'static', shape: box(20, 1, 20), position: [0, -1, 0] })
-const steps = (world: World, count: number) => {
-  for (let k = 0; k < count; k++) world.step()
-}
-const near = (actual: number, expected: number, by = 0.03) =>
-  assert.ok(Math.abs(actual - expected) < by, `${actual}, not ${expected} within ${by}`)
+import { box, ground, near, open, sphere, steps } from './jolt.fixture.ts'
 
 test('a box, a ball and a capsule fall and rest on a static box, their places exact', async () => {
   const world = await open()
@@ -44,7 +28,7 @@ test('a static mesh bears a ball; a mesh of no area, and one that moves, are ref
   }
   world.add({ motion: 'static', shape: mesh, position: [0, 1, 0] })
   const ball = world.add({ shape: sphere(0.3), position: [0.5, 3, 0.2] })
-  assert.throws(() => world.add({ shape: mesh, position: [0, 0, 0] }), /"mesh" is static/)
+  assert.throws(() => world.add({ shape: mesh, position: [0, 0, 0] }), /"mesh" is never dynamic/)
   const flat: Shape = { type: 'mesh', positions: [0, 0, 0, 1, 0, 0, 2, 0, 0], indices: [0, 1, 2] }
   assert.throws(() => world.add({ motion: 'static', shape: flat, position: [0, 0, 0] }), /refused/)
   steps(world, 180)
@@ -155,7 +139,7 @@ test('a device lost in mid-flight: debris go on in Jolt from where they were las
   near(world.pose(id).position[1], 0.2)
 })
 
-test('a static shape the GPU cannot meet sends the debris it holds to Jolt', async () => {
+test('debris stay on the GPU over a static sphere', async () => {
   const gpu = fakeDevice(),
     told: Fallback[] = []
   const world = await open({
@@ -163,13 +147,9 @@ test('a static shape the GPU cannot meet sends the debris it holds to Jolt', asy
     onFallback: (fallback) => told.push(fallback),
   })
   const id = world.add({ role: 'debris', shape: sphere(0.2), position: [0, 3, 0] })
-  assert.equal(world.gpuDebris?.slotOf(id), 0)
   world.add({ motion: 'static', shape: sphere(1), position: [0, 0, 0] })
-  steps(world, 60)
-  assert.equal(world.gpuDebris?.slotOf(id), undefined)
-  assert.deepEqual([told.length, told[0].moved], [1, [id]])
-  assert.match(told[0].reason, /static sphere has no exact triangles/)
-  assert.ok(world.pose(id).position[1] > 1)
+  steps(world, 10)
+  assert.deepEqual([world.gpuDebris?.slotOf(id), told], [0, []])
 })
 
 test('a role with no page yet is refused, never run as a box', async () => {

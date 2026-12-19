@@ -5,7 +5,7 @@ import {
   STATIC_STACK,
   STATIC_TRIANGLE_FLOATS,
 } from './debrisLayout.ts'
-import type { Triangles } from './staticTriangles.ts'
+import { placed, type Triangles } from './staticTriangles.ts'
 
 /** A static body as the GPU meets it: its triangles in its frame, its pose, its matter. */
 export type StaticPiece = {
@@ -31,20 +31,11 @@ const FLAT_COS = Math.cos((5 * Math.PI) / 180)
 const BACK_COS = Math.cos((179 * Math.PI) / 180)
 
 /** The world's corners of `piece`, nine floats a triangle. */
-function worldCorners({ triangles, position, rotation: q }: StaticPiece) {
-  const { positions, indices } = triangles,
-    corners = new Float32Array(3 * indices.length)
-  indices.forEach((vertex, k) => {
-    const [x, y, z] = positions.subarray(3 * vertex, 3 * vertex + 3)
-    // `v + w·t + q × t`, `t` being `2 q × v`.
-    const tx = 2 * (q[1] * z - q[2] * y),
-      ty = 2 * (q[2] * x - q[0] * z),
-      tz = 2 * (q[0] * y - q[1] * x)
-    corners[3 * k] = x + q[3] * tx + q[1] * tz - q[2] * ty + position[0]
-    corners[3 * k + 1] = y + q[3] * ty + q[2] * tx - q[0] * tz + position[1]
-    corners[3 * k + 2] = z + q[3] * tz + q[0] * ty - q[1] * tx + position[2]
+function worldCorners({ triangles: { positions, indices }, position, rotation }: StaticPiece) {
+  const points = placed(positions, position, rotation)
+  return Float32Array.from({ length: 3 * indices.length }, (_, k) => {
+    return points[3 * indices[Math.floor(k / 3)] + (k % 3)]
   })
-  return corners
 }
 
 /** The unit normals of the triangles `corners` holds, zero for one of no area. */
