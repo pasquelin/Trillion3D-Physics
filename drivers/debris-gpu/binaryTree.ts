@@ -1,11 +1,14 @@
-// The tree over the static world's triangles: a node is split at the cheapest of the cuts between
-// `BINS` bins of its triangles' centres along each axis — each side's box surface times its triangle
-// count —, one of no more than `LEAF_TRIANGLES` a leaf. Boxes and costs are 32-bit floats.
+// The trees of the static world, over a body's triangles and over the bodies: a node is split at the
+// cheapest of the cuts between `BINS` bins of its items' centres along each axis — each side's box
+// surface times its item count —, one of no more than `LEAF_ITEMS` a leaf. Boxes and costs are 32-bit
+// floats.
 
 /** The bins a node's centres are dropped into along an axis. */
 const BINS = 16
-/** The most triangles a leaf holds. */
-const LEAF_TRIANGLES = 3
+/** The most items a leaf holds. */
+const LEAF_ITEMS = 3
+/** The most edges from a root to a leaf: a walk of one tree then holds 32 nodes at most. */
+export const MOST_DEPTH = 31
 
 /** A box as six floats, its low corner then its high corner. */
 type Box = Float32Array
@@ -30,40 +33,20 @@ function halfArea(boxes: Float32Array, at = 0) {
   return f(f(f(x * y) + f(y * z)) + f(z * x))
 }
 
-/** The triangles' boxes (six floats each) and centres (three each). */
+/** The boxes of what a tree holds (six floats each) and their centres (three each). */
 interface Items {
   readonly count: number
   readonly bounds: Float32Array
   readonly centres: Float32Array
 }
 
-/** The boxes and centres of the triangles `indices` name in `positions`; a range error for an index out of the vertices or a corner that is not a number. */
-function itemsOf(positions: ArrayLike<number>, indices: ArrayLike<number>): Items {
-  if (positions.length % 3 !== 0) throw new RangeError('static tree: the positions are not triples')
-  if (indices.length % 3 !== 0) throw new RangeError('static tree: the indices are not triples')
-  const vertices = positions.length / 3
-  const count = indices.length / 3
-  const bounds = new Float32Array(count * 6),
-    centres = new Float32Array(count * 3)
-  for (let t = 0; t < count; t++) {
-    for (let k = 0; k < 3; k++) {
-      const index = indices[3 * t + k]
-      if (!Number.isInteger(index) || index < 0 || index >= vertices)
-        throw new RangeError(`static tree: triangle ${t} names the vertex ${index} of ${vertices}`)
-    }
-    for (let a = 0; a < 3; a++) {
-      const c0 = f(positions[3 * indices[3 * t] + a]),
-        c1 = f(positions[3 * indices[3 * t + 1] + a]),
-        c2 = f(positions[3 * indices[3 * t + 2] + a])
-      if (!Number.isFinite(c0 + c1 + c2))
-        throw new RangeError(`static tree: triangle ${t} has a corner that is not a finite number`)
-      const low = Math.min(c0, c1, c2),
-        high = Math.max(c0, c1, c2)
-      bounds[6 * t + a] = low
-      bounds[6 * t + 3 + a] = high
-      centres[3 * t + a] = f(f(low + high) * 0.5)
-    }
-  }
+/** The items whose boxes `bounds` holds. */
+export function itemsOf(bounds: Float32Array): Items {
+  const count = bounds.length / 6,
+    centres = Float32Array.from({ length: 3 * count }, (_, k) => {
+      const at = 6 * Math.floor(k / 3) + (k % 3)
+      return f(f(bounds[at] + bounds[at + 3]) * 0.5)
+    })
   return { count, bounds, centres }
 }
 
@@ -228,27 +211,23 @@ export interface BinaryTreeNode {
 }
 
 /**
- * The binary tree over the triangles `indices` name in `positions`, every node split at its cheapest
- * cut, else in halves: its nodes, the root first, and the triangles in the order its leaves take
- * them. A `RangeError` for an index out of the vertices or a corner that is not a number; none for a
- * mesh with no triangle.
+ * The binary tree over `items`, every node split at its cheapest cut, else in halves: its nodes, the
+ * root first, and the items in the order its leaves take them; none for no item. No node is deeper
+ * than `MOST_DEPTH` edges under the root: where the cuts would go past it, halves keep to it.
  */
-export function binaryTreeOf(
-  positions: ArrayLike<number>,
-  indices: ArrayLike<number>,
-): { nodes: readonly BinaryTreeNode[]; order: Uint32Array } | undefined {
-  const items = itemsOf(positions, indices)
+export function binaryTreeOf(items: Items) {
   if (!items.count) return undefined
   const order = Uint32Array.from({ length: items.count }, (_, k) => k)
   const nodes: BinaryTreeNode[] = [{ box: boundsOf(items, order, 0, items.count) }]
-  const pending = [{ at: 0, from: 0, to: items.count }]
+  const pending = [{ at: 0, from: 0, to: items.count, depth: 0 }]
   for (let job = pending.pop(); job; job = pending.pop()) {
-    const { at, from, to } = job
-    if (to - from <= LEAF_TRIANGLES) {
+    const { at, from, to, depth } = job
+    if (to - from <= LEAF_ITEMS) {
       nodes[at].leaf = { first: from, count: to - from }
       continue
     }
-    const cut = cheapestCut(items, order, from, to)
+    const tight = depth + Math.ceil(Math.log2(to - from)) >= MOST_DEPTH,
+      cut = tight ? undefined : cheapestCut(items, order, from, to)
     const split = cut
       ? { size: partition(items, order, from, to, cut), sides: cut.sides }
       : halved(items, order, from, to)
@@ -256,8 +235,8 @@ export function binaryTreeOf(
     nodes.push({ box: split.sides.slice(0, 6) }, { box: split.sides.slice(6, 12) })
     nodes[at].children = children
     pending.push(
-      { at: children[0], from, to: from + split.size },
-      { at: children[1], from: from + split.size, to },
+      { at: children[0], from, to: from + split.size, depth: depth + 1 },
+      { at: children[1], from: from + split.size, to, depth: depth + 1 },
     )
   }
   return { nodes, order }

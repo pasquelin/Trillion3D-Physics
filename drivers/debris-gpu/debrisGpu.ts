@@ -1,13 +1,6 @@
-import {
-  DEBRIS_AT,
-  DEBRIS_BODY_FLOATS,
-  DEBRIS_STATE,
-  DEBRIS_STEP_FLOATS,
-  STATIC_NODE_WORDS,
-  STATIC_TRIANGLE_FLOATS,
-} from './debrisLayout.ts'
+import { DEBRIS_AT, DEBRIS_BODY_FLOATS, DEBRIS_STATE, DEBRIS_STEP_FLOATS } from './debrisLayout.ts'
 import { DEBRIS_GROUP, DEBRIS_STEP_PROGRAM } from './debrisStepWgsl.ts'
-import type { StaticWords } from './staticWorld.ts'
+import { createStaticStore, mostBytes } from './staticStore.ts'
 
 /** The constants every step of a world reads. */
 export type DebrisWorldStep = {
@@ -18,20 +11,11 @@ export type DebrisWorldStep = {
   slop: number
 }
 
-/** Why `device` cannot hold `bodies` debris over `world`, or none. */
-export function debrisRefusal(
-  device: Pick<GPUDevice, 'limits'>,
-  bodies: number,
-  world: Pick<StaticWords, 'nodeCount' | 'triangleCount'>,
-) {
-  const most = Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize)
-  const asked = {
-    bodies: 4 * DEBRIS_BODY_FLOATS * bodies,
-    'static nodes': 4 * STATIC_NODE_WORDS * world.nodeCount,
-    'static triangles': 4 * STATIC_TRIANGLE_FLOATS * world.triangleCount,
-  }
-  for (const [what, bytes] of Object.entries(asked))
-    if (bytes > most) return `the ${what} take ${bytes} bytes, the device binds ${most}`
+/** Why `device` cannot hold `bodies` debris, or none. */
+export function debrisRefusal(device: Pick<GPUDevice, 'limits'>, bodies: number) {
+  const most = mostBytes(device),
+    bytes = 4 * DEBRIS_BODY_FLOATS * bodies
+  if (bytes > most) return `the bodies take ${bytes} bytes, the device binds ${most}`
   if (Math.ceil(bodies / DEBRIS_GROUP) > device.limits.maxComputeWorkgroupsPerDimension)
     return `${bodies} bodies are more workgroups than the device runs at once`
   return undefined
@@ -45,7 +29,7 @@ export type DebrisGpu = Awaited<ReturnType<typeof createDebrisGpu>>
  * made nor sent a step, whatever the bodies.
  */
 export async function createDebrisGpu(device: GPUDevice, capacity: number) {
-  const refusal = debrisRefusal(device, capacity, { nodeCount: 1, triangleCount: 1 })
+  const refusal = debrisRefusal(device, capacity)
   if (refusal) throw new RangeError(refusal)
   const label = 'Trillion3D debris'
   const pipeline = await device.createComputePipelineAsync({
@@ -61,29 +45,24 @@ export async function createDebrisGpu(device: GPUDevice, capacity: number) {
     device.createBuffer({ label: `${label} ${what}`, size, usage: usage | COPY_DST })
   const step = made('step', 4 * DEBRIS_STEP_FLOATS, UNIFORM),
     bodies = made('bodies', 4 * DEBRIS_BODY_FLOATS * capacity, STORAGE | COPY_SRC)
-  let world: GPUBuffer[] = [],
-    group: GPUBindGroup,
+  const statics = createStaticStore(device)
+  let group: GPUBindGroup,
     groups = 0
   return {
     /** The bodies' records (`DEBRIS_AT`), as the last step left them: a host draws from them. */
     bodies,
-    /** The static world the next steps meet. */
-    setWorld(words: StaticWords) {
-      const refusal = debrisRefusal(device, capacity, words)
-      if (refusal) throw new RangeError(refusal)
-      for (const buffer of world) buffer.destroy()
-      world = [words.nodes, words.triangles].map((data, k) => {
-        const buffer = made(k ? 'static triangles' : 'static nodes', data.byteLength, STORAGE)
-        device.queue.writeBuffer(buffer, 0, data)
-        return buffer
-      })
+    /** The static bodies: what is added or taken out is met from the next `sendWorld`. */
+    statics,
+    /** Sends the static world to the next steps. A `RangeError` where the device has no room. */
+    sendWorld() {
+      statics.send()
+      const { nodes, triangles, worldNodes, bodies: staticBodies } = statics.buffers()
       group = device.createBindGroup({
         label,
         layout: pipeline.getBindGroupLayout(0),
-        entries: [step, ...world, bodies].map((buffer, binding) => ({
-          binding,
-          resource: { buffer },
-        })),
+        entries: [step, nodes, triangles, bodies, worldNodes, staticBodies].map(
+          (buffer, binding) => ({ binding, resource: { buffer } }),
+        ),
       })
     },
     /** What the next steps read: their constants, and the first `count` records. */
@@ -108,7 +87,8 @@ export async function createDebrisGpu(device: GPUDevice, capacity: number) {
       pass.dispatchWorkgroups(groups)
     },
     dispose() {
-      for (const buffer of [step, bodies, ...world]) buffer.destroy()
+      for (const one of [step, bodies]) one.destroy()
+      statics.dispose()
     },
   }
 }

@@ -10,9 +10,11 @@ import {
   DEBRIS_SHAPE,
   DEBRIS_STATE,
   DEBRIS_STEP_WGSL,
+  STATIC_BODY_WGSL,
   STATIC_NODE_WGSL,
   STATIC_TRIANGLE_WGSL,
 } from './debrisLayout.ts'
+import { STATIC_WALK_WGSL } from './staticWalkWgsl.ts'
 
 /** Passes over the contacts a step: Jolt's `mNumVelocitySteps` and `mNumPositionSteps`. */
 const VELOCITY_PASSES = 10,
@@ -36,6 +38,8 @@ const OWN = `@group(0) @binding(0) var<uniform> step:DebrisStep;
 @group(0) @binding(1) var<storage,read> staticNodes:array<StaticNode>;
 @group(0) @binding(2) var<storage,read> staticTriangles:array<StaticTriangle>;
 @group(0) @binding(3) var<storage,read_write> bodies:array<DebrisBody>;
+@group(0) @binding(4) var<storage,read> worldNodes:array<StaticNode>;
+@group(0) @binding(5) var<storage,read> staticBodies:array<StaticBody>;
 
 // The spin a torque \`l\` gives: the inverse inertia, turned as the body is.
 fn spun(q:vec4f,inverse:vec3f,l:vec3f)->vec3f{return rotateByQuaternion(q,inverse*unturn(q,l));}
@@ -92,7 +96,7 @@ fn stepBody(index:u32){
  // What each point leaves at: its bounce where it lands fast enough, else no closer than its gap.
  for(var k=0u;k<touching;k++){
   let c=contacts[k];
-  let speed=dot(c.normal,v+cross(w,c.point-x));
+  let speed=dot(c.normal,v+cross(w,c.arm));
   var leave=min(0.0,c.depth/dt);
   // The speed this step's gravity gave is no part of the landing: a body at rest would hop for ever.
   if(speed<-step.bounceFrom&&speed<=leave){leave=max(leave,-c.bounce*(speed-dot(c.normal,step.gravity)*was.inertia.w*dt));}
@@ -100,7 +104,7 @@ fn stepBody(index:u32){
  }
  for(var turn=0u;turn<${VELOCITY_PASSES}u;turn++){
   for(var k=0u;k<touching;k++){
-   let c=contacts[k];let r=c.point-x;
+   let c=contacts[k];let r=c.arm;
    let speed=v+cross(w,r);
    let along=speed-c.normal*dot(speed,c.normal);
    let fast=length(along);
@@ -115,7 +119,7 @@ fn stepBody(index:u32){
    }
   }
   for(var k=0u;k<touching;k++){
-   let c=contacts[k];let r=c.point-x;
+   let c=contacts[k];let r=c.arm;
    let speed=dot(c.normal,v+cross(w,r));
    let push=max(0.0,c.push+(c.bounce-speed)/gives(q,inverse,r,c.normal));
    let more=c.normal*(push-c.push);
@@ -133,7 +137,7 @@ fn stepBody(index:u32){
  // The overlap past the slop, read where the move left each point.
  for(var turn=0u;turn<${POSITION_PASSES}u;turn++){
   for(var k=0u;k<touching;k++){
-   let c=contacts[k];let r=c.point-start;
+   let c=contacts[k];let r=c.arm;
    let over=c.depth-dot(c.normal,x-start+cross(w*dt,r))-step.slop;
    if(over>0.0){x=x+c.normal*(${TAKEN_OUT}*min(over,${MOST_OUT}));}
   }
@@ -155,6 +159,8 @@ export const DEBRIS_STEP_PROGRAM = [
   DEBRIS_BODY_WGSL,
   STATIC_NODE_WGSL,
   STATIC_TRIANGLE_WGSL,
+  STATIC_BODY_WGSL,
+  STATIC_WALK_WGSL,
   ROTATE_WGSL,
   DEBRIS_CONTACTS_WGSL,
   OWN,

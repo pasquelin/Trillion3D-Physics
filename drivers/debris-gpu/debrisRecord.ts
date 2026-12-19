@@ -1,4 +1,5 @@
 import type { Body, Shape } from '../../web/src/body.ts'
+import { AHEAD } from './debrisContactsWgsl.ts'
 import { DEBRIS_AT, DEBRIS_BODY_FLOATS, DEBRIS_SHAPE, DEBRIS_STATE } from './debrisLayout.ts'
 
 /** What a record is written from. */
@@ -69,6 +70,17 @@ export function writeDebris(floats: Float32Array, slot: number, body: DebrisStar
   put(DEBRIS_AT.facing, body.rotation)
   put(DEBRIS_AT.previousPosition, body.position)
   put(DEBRIS_AT.previousRotation, body.rotation)
+}
+
+/** Whether the body of `record`, turned any way, may touch the box about `centre`. */
+export function touches(
+  record: Float32Array,
+  { centre, half }: { centre: number[]; half: number[] },
+) {
+  const at = DEBRIS_AT.half,
+    // No point of any of its shapes is farther from its centre than its half sizes together.
+    reach = record[at] + record[at + 1] + record[at + 2] + AHEAD
+  return centre.every((v, a) => Math.abs(record[DEBRIS_AT.position + a] - v) <= half[a] + reach)
 }
 
 /** Whether the steps to come leave `record` as it is: at rest, its previous pose its own. */

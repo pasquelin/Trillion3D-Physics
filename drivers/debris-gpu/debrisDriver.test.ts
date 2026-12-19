@@ -132,3 +132,47 @@ test('a static body added between two recorded steps is met from the first step 
   driver.step(STEP, gpu.device.createCommandEncoder())
   assert.ok(gpu.counts.writes > writes)
 })
+
+test('a static body that comes or goes sends its own words and the small tree, no other body', async () => {
+  const { driver, gpu } = await opened()
+  const block: Shape = { type: 'box', halfExtents: [1, 1, 1] }
+  driver.add(1, ball({ position: [0, 0.2, 0] }))
+  driver.add(2, ball({ position: [30, 0.2, 0] }))
+  // More triangles than the buffers hold at first: they grow, and keep what is there.
+  for (let k = 0; k < 30; k++) driver.addStatic(100 + k, still(block, [3 * k, -1, 0]))
+  await steps({ driver, gpu }, 60)
+  assert.deepEqual([driver.pose(1).exact, driver.pose(2).exact], [true, true])
+  const sent = (change: () => void) => {
+    driver.remove(2)
+    const { bytes } = gpu.counts
+    change()
+    driver.add(2, ball({ position: [30, 3, 0] }))
+    driver.step(STEP)
+    return gpu.counts.bytes - bytes
+  }
+  const none = sent(() => {}),
+    // A block is 12 triangles and at most 15 nodes, the tree over 31 bodies at most 61 nodes.
+    most = none + 12 * 48 + 15 * 32 + 61 * 32 + 31 * 32
+  assert.ok(sent(() => driver.addStatic(200, still(block, [-9, -1, 0]))) <= most)
+  assert.ok(sent(() => driver.removeStatic(200)) <= most)
+  // Neither was near the body at rest: it was not awakened.
+  assert.equal(driver.pose(1).exact, true)
+})
+
+test('a static world the device has no room for stops the driver until it is smaller', async () => {
+  const gpu = fakeDevice()
+  Object.assign(gpu.device.limits, { maxStorageBufferBindingSize: 48 * 300 })
+  const driver = await createDebrisDriver({ device: gpu.device, capacity: 4 })
+  driver.add(1, ball())
+  driver.addStatic(1, floor)
+  driver.addStatic(2, still({ type: 'sphere', radius: 1 }, [0, -9, 0]))
+  driver.step(STEP)
+  assert.match(
+    driver.stopped()!,
+    /^the static (nodes|triangles) take \d+ bytes, the device binds 14400$/,
+  )
+  driver.removeStatic(2)
+  assert.equal(driver.stopped(), undefined)
+  await steps({ driver, gpu }, 120)
+  assert.equal(driver.pose(1).exact, true)
+})
