@@ -2,13 +2,7 @@
 // over the bodies, written again as one comes or goes. A change costs that body and that small tree.
 import { STATIC_BODY_WORDS, STATIC_NODE_WORDS, STATIC_TRIANGLE_FLOATS } from './debrisLayout.ts'
 import { createRanges } from './ranges.ts'
-import {
-  staticTree,
-  worldTree,
-  type PlacedTree,
-  type StaticPiece,
-  type StaticTree,
-} from './staticWorld.ts'
+import { worldTree, type PlacedTree, type StaticTree } from './staticWorld.ts'
 
 /** Units a buffer has room for at first. */
 const ROOM = 256
@@ -82,10 +76,8 @@ export function createStaticStore(device: GPUDevice) {
   }
 
   return {
-    /** Adds a static body: its own tree is built here, whatever the world holds. */
-    add(id: number, piece: StaticPiece) {
-      const words = staticTree(piece)
-      if (!words) return
+    /** Adds a static body by its own tree (`staticTree`), kept until `send` writes it. */
+    add(id: number, words: StaticTree) {
       kept.set(id, {
         ...{ centre: words.centre, half: words.half, firstNode: 0, firstTriangle: 0, words },
         nodes: words.nodes.byteLength / (4 * STATIC_NODE_WORDS),

@@ -11,6 +11,7 @@ import { createDebrisGpu } from './debrisGpu.ts'
 import { DEBRIS_AT, DEBRIS_BODY_FLOATS, DEBRIS_STATE } from './debrisLayout.ts'
 import { writeDebris } from './debrisRecord.ts'
 import { staticTriangles, type Triangles } from './staticTriangles.ts'
+import { staticTree } from './staticWorld.ts'
 
 /** The field's half side, metres, its quads a side, and the bodies. */
 const HALF = 20,
@@ -82,7 +83,7 @@ async function settle() {
   ]
   const debris = await createDebrisGpu(device, BODIES),
     bounceFrom = RESTITUTION_THRESHOLD * STEP
-  world.forEach((piece, id) => debris.statics.add(id, piece))
+  world.forEach((piece, id) => debris.statics.add(id, staticTree(piece)!))
   debris.sendWorld([0, 0, 0])
   debris.write(0, records())
   const view = { eye: [0, 0, 0], facing: [0, 0, 0], halfCone: 0, range: 0 }

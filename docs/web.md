@@ -465,6 +465,32 @@ console.log(triangles.length / 9, 'triangles')
 - The module needs the C exports `jolt_shape_triangles`, `jolt_shape_triangle_buffer` and
   `jolt_shape_triangles_release`.
 
+### A static tree built in a worker
+
+`addStatic` builds the tree of a static body on the calling thread. A large mesh then delays a frame.
+Build that tree in a worker, and give it to a debris driver you made with `createDebrisDriver`.
+
+```ts
+// In the worker. This entry holds no WebGPU code.
+import { staticTree } from 'trillion3d-physics/debris-gpu/worker'
+
+const tree = staticTree({ triangles, position, rotation, friction, restitution })
+if (tree) postMessage(tree, [tree.nodes, tree.triangles.buffer])
+```
+
+```ts
+// On the thread that holds the GPU device.
+driver.addStaticTree(id, tree)
+```
+
+- `triangles` is `{ positions, indices }`, in the frame of the body. `position` and `rotation` (a unit
+  quaternion) place the body in the world. Apply a scale to `positions` first.
+- A tree holds one placed body. Build another tree for each copy, and when the body moves.
+- `staticTree` gives nothing for a body whose triangles all have no area. Then add nothing.
+- The driver keeps the buffers of the tree. `removeStatic(id)` takes the body out.
+- `addStaticTree` throws a `RangeError` for buffers that hold no whole node or triangle, such as
+  buffers you already transferred.
+
 ## Free the world
 
 `physics.dispose()` frees the drivers and the GPU resources the library made. It never closes
