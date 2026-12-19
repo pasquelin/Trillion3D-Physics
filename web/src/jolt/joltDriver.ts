@@ -102,8 +102,8 @@ export async function createJoltDriver(options: JoltDriverOptions) {
     commands.remove(slot)
   }
   /** Runs the commands, then a step of `seconds`, or none for 0, and takes in what it wrote;
-   *  answers the bodies whose shape Jolt refused. */
-  function run(seconds: number) {
+   *  answers whether Jolt refused the shape of the body `added`, and warns of any other. */
+  function run(seconds: number, added?: number) {
     const words = module.step(commands.take(), seconds),
       floats = new Float32Array(words.buffer, words.byteOffset, words.length)
     for (let at = 0; at < words.length; at += POSE_WORDS) {
@@ -121,7 +121,10 @@ export async function createJoltDriver(options: JoltDriverOptions) {
       warn(`Jolt missed contacts: the budget "${budgetName}" is too small`)
     for (const id of module.diverged().map(bodyOf))
       if (id !== undefined) warn(`Jolt lost the body ${id}: its place is no finite number`)
-    return module.refused().map(bodyOf)
+    const refused = module.refused().map(bodyOf)
+    for (const id of refused)
+      if (id !== undefined && id !== added) warn(`Jolt refused the shape of the body ${id}`)
+    return added !== undefined && refused.includes(added)
   }
   const joints = createJoints(commands, propOf)
   const queries = createQueries({
@@ -161,8 +164,13 @@ export async function createJoltDriver(options: JoltDriverOptions) {
         driver.setVelocity(id, body.linear, body.angular)
       // At once, so that the `add` of a shape Jolt refuses is what fails.
       if (!BUILT.has(body.shape.type)) return
-      if (!run(0).includes(id)) return
-      release(id)
+      let refused = true
+      try {
+        refused = run(0, id)
+      } finally {
+        if (refused) release(id)
+      }
+      if (!refused) return
       const lack = body.shape.type === 'hull' ? 'volume' : 'triangle of any area'
       throw new RangeError(`Jolt refused the ${body.shape.type}: it has no ${lack}`)
     },
