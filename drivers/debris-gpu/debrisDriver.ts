@@ -1,12 +1,13 @@
 // Debris on the host's GPU device, as a driver: each body a record of the step, the static world a
 // tree over its triangles, and the records read back late for what came to rest.
 import type { Body } from '../../web/src/body.ts'
+import { from, numbers, unit } from '../../web/src/check.ts'
 import type { Driver, Pose } from '../../web/src/driver.ts'
 import { GRAVITY, PENETRATION_SLOP, RESTITUTION_THRESHOLD } from '../../web/src/settings.ts'
 import { createDebrisGpu } from './debrisGpu.ts'
 import { DEBRIS_AT, DEBRIS_BODY_FLOATS, DEBRIS_STATE } from './debrisLayout.ts'
 import { createDebrisReader } from './debrisReader.ts'
-import { debrisShape, settled, touches, writeDebris } from './debrisRecord.ts'
+import { debrisShape, steady, touches, writeDebris } from './debrisRecord.ts'
 import { staticTriangles } from './staticTriangles.ts'
 
 export const DEBRIS_DRIVER = 'debris-gpu'
@@ -60,6 +61,14 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     steps = 0,
     worldChanged = true,
     stepOf = { dt: 0, count: 0 },
+    /** Where the world is seen from: everywhere at first. */
+    view = { eye: [0, 0, 0], facing: [0, 0, 0], halfCone: 0, range: 0 },
+    /** The view or the origin moved since the parameters were sent. */
+    viewChanged = false,
+    /** The reads asked before the view last changed. */
+    viewSince = 0,
+    /** No body moves until something changes: each rests, or is out of view. */
+    idle = false,
     /** A step is in an encoder of the host's, not submitted as far as it said. */
     recorded = false,
     origin = wholeMetres(options.origin ?? [0, 0, 0]),
@@ -77,15 +86,23 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     records.subarray(DEBRIS_BODY_FLOATS * slot, DEBRIS_BODY_FLOATS * (slot + 1))
   const reader = createDebrisReader(device, gpu.bodies, (read, copy) => {
     if (disposed) return
+    let moving = viewSince >= copy
     for (const one of held.values()) {
       const at = DEBRIS_BODY_FLOATS * one.slot
-      if (one.rests || one.since >= copy) continue
+      if (one.rests) continue
+      if (one.since >= copy) {
+        moving = true
+        continue
+      }
       const record = recordOf(one.slot)
       record.set(read.subarray(at, at + DEBRIS_BODY_FLOATS))
       one.from = readFrom
-      one.rests = settled(record)
+      const stays = steady(record)
+      one.rests = stays && record[DEBRIS_AT.state] === DEBRIS_STATE.asleep
       if (one.rests) flying--
+      moving ||= !stays
     }
+    idle = !moving
   })
 
   const heldOf = (id: number) => {
@@ -117,9 +134,9 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
 
   const driver = {
     name: DEBRIS_DRIVER,
-    /** The records every step writes (`DEBRIS_AT`, `DEBRIS_BODY_FLOATS`), from `origin()`: what a host draws flying
-     *  debris from, on the same device, with no read. Between two steps it draws them between the
-     *  previous pose and the pose. */
+    /** The records every step writes (`DEBRIS_AT`, `DEBRIS_BODY_FLOATS`), their places from
+     *  `origin()`: what a host draws flying debris from, on the same device, with no read. Between two
+     *  steps it draws them between the previous pose and the pose. */
     records: gpu.bodies,
     /** The record of body `id` in them; none when this driver does not hold it. */
     slotOf: (id: number) => held.get(id)?.slot,
@@ -136,7 +153,9 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
       writeDebris(records, slot, { ...body, position })
       gpu.write(slot, recordOf(slot).slice())
       held.set(id, { slot, body, rests: body.asleep, since: reader.copies(), from: origin })
-      if (!body.asleep) flying++
+      if (body.asleep) return
+      flying++
+      idle = false
     },
     remove(id: number) {
       const { slot, rests } = heldOf(id)
@@ -163,23 +182,26 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
         if (one.rests) flying++
         one.rests = false
         one.since = reader.copies()
+        idle = false
         gpu.wake(one.slot)
       }
     },
     /**
      * One fixed step. Alone, it is submitted at once. With `encoder`, it is recorded there, in a pass
      * of its own: the host submits that encoder, then calls `submitted`. Several steps may be recorded
-     * before one submit, all of `seconds`. A body added or removed between them is so for them all.
+     * before one submit, all of `seconds`. A body or a view changed between them is so for them all.
      */
     step(seconds: number, encoder?: GPUCommandEncoder) {
-      if (!flying || stopped()) return
+      if (!flying || idle || stopped()) return
       if (!encoder || seconds !== stepOf.dt) submittedBefore('step')
       sendWorld()
       if (unfit) return
-      if (stepOf.dt !== seconds || stepOf.count !== used) {
+      if (viewChanged || stepOf.dt !== seconds || stepOf.count !== used) {
+        viewChanged = false
         stepOf = { dt: seconds, count: used }
         const bounceFrom = RESTITUTION_THRESHOLD * seconds
-        gpu.setStep({ gravity, dt: seconds, bounceFrom, slop: PENETRATION_SLOP }, used)
+        const seen = { ...view, eye: view.eye.map((v, a) => v - origin[a]) }
+        gpu.setStep({ gravity, dt: seconds, bounceFrom, slop: PENETRATION_SLOP, view: seen }, used)
       }
       const label = 'Trillion3D debris',
         into = encoder ?? device.createCommandEncoder({ label }),
@@ -212,9 +234,35 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
       submittedBefore('setOrigin')
       origin = next
       worldChanged = true
+      viewChanged = true
       if (used) gpu.shift(by, used)
     },
     origin: () => origin,
+    /**
+     * Where the world is seen from: a body whose box is farther than `range` metres from `eye`, or out
+     * of the cone of `halfCone` radians about `facing`, is paused where it is, and goes on from there
+     * with its speed once it is seen. It is the rule the Jolt driver holds for decorative bodies. No
+     * range or no cone, at 0, limits nothing. A paused body costs the step one test; with no body in
+     * view that moves, the driver records no step at all.
+     */
+    setView(eye: ArrayLike<number>, facing: ArrayLike<number>, halfCone: number, range: number) {
+      const next = {
+        ...{ eye: numbers('eye', eye, 3), facing: unit('facing', facing, 3) },
+        ...{ halfCone: from('halfCone', halfCone, 0), range: from('range', range, 0) },
+      }
+      const flat = ({ eye, facing, halfCone, range }: typeof next) => [
+        ...eye,
+        ...facing,
+        halfCone,
+        range,
+      ]
+      const now = flat(view)
+      if (flat(next).every((v, k) => v === now[k])) return
+      view = next
+      viewChanged = true
+      viewSince = reader.copies()
+      idle = false
+    },
     pose(id: number): Pose {
       const one = heldOf(id)
       const { body, rests } = one,

@@ -1,4 +1,4 @@
-struct DebrisStep{gravity:vec3f,dt:f32,count:f32,bounceFrom:f32,slop:f32,pad:f32,shift:vec3f,}
+struct DebrisStep{gravity:vec3f,dt:f32,count:f32,bounceFrom:f32,slop:f32,sinHalf:f32,shift:vec3f,cosHalf:f32,eye:vec3f,range:f32,facing:vec3f,pad:f32,}
 struct DebrisBody{position:vec4f,rotation:vec4f,linear:vec4f,angular:vec4f,half:vec4f,inertia:vec4f,matter:vec4f,at:vec4f,facing:vec4f,previousPosition:vec4f,previousRotation:vec4f,}
 struct StaticNode{low:vec3f,a:u32,high:vec3f,b:u32,}
 struct StaticTriangle{a:vec4f,b:vec4f,c:vec4f,}
@@ -306,6 +306,17 @@ fn freeMove(x:vec3f,m:vec3f,inner:f32)->f32{
  }
  return free;
 }
+
+fn simulated(x:vec3f,q:vec4f,half:vec4f)->bool{
+ let reach=reachOf(q,half);let to=x-step.eye;
+ let gap=length(max(abs(to)-reach,vec3f(0.0)));
+ if(step.range>0.0&&gap>step.range){return false;}
+ let radius=length(reach);let away=length(to);
+ if(away<=radius){return true;}
+ let c=clamp(dot(to,step.facing)/away,-1.0,1.0);let s=min(1.0,radius/away);
+ if(step.cosHalf<=0.0&&s>=step.sinHalf){return true;}
+ return c-(step.cosHalf*sqrt(max(0.0,1.0-s*s))-step.sinHalf*s)>=-1e-4;
+}
 @group(0) @binding(0) var<uniform> step:DebrisStep;
 @group(0) @binding(1) var<storage,read> staticNodes:array<StaticNode>;
 @group(0) @binding(2) var<storage,read> staticTriangles:array<StaticTriangle>;
@@ -359,7 +370,12 @@ fn settle(index:u32,was:DebrisBody){
 
 fn stepBody(index:u32){
  let was=bodies[index];
- if(was.angular.w!=1.0){settle(index,was);return;}
+ if(was.angular.w==0.0||was.angular.w==2.0){settle(index,was);return;}
+ // Out of view, it stands where it is, its speed and its clock kept for its return.
+ if(!simulated(was.position.xyz,was.rotation,was.half)){
+  if(was.angular.w!=3.0){bodies[index].angular.w=3.0;}
+  settle(index,was);return;
+ }
  let inverse=was.inertia.xyz;let dt=step.dt;
  var x=was.position.xyz;var q=was.rotation;
  var v=(was.linear.xyz+step.gravity*was.inertia.w*dt)*max(0.0,1.0-was.matter.z*dt);

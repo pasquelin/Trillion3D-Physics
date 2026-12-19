@@ -14,6 +14,7 @@ import {
   STATIC_NODE_WGSL,
   STATIC_TRIANGLE_WGSL,
 } from './debrisLayout.ts'
+import { DEBRIS_VIEW_WGSL } from './debrisViewWgsl.ts'
 import { STATIC_WALK_WGSL } from './staticWalkWgsl.ts'
 
 /** Passes over the contacts a step: Jolt's `mNumVelocitySteps` and `mNumPositionSteps`. */
@@ -87,7 +88,12 @@ fn settle(index:u32,was:DebrisBody){
 
 fn stepBody(index:u32){
  let was=bodies[index];
- if(was.angular.w!=${DEBRIS_STATE.awake}.0){settle(index,was);return;}
+ if(was.angular.w==${DEBRIS_STATE.empty}.0||was.angular.w==${DEBRIS_STATE.asleep}.0){settle(index,was);return;}
+ // Out of view, it stands where it is, its speed and its clock kept for its return.
+ if(!simulated(was.position.xyz,was.rotation,was.half)){
+  if(was.angular.w!=${DEBRIS_STATE.paused}.0){bodies[index].angular.w=${DEBRIS_STATE.paused}.0;}
+  settle(index,was);return;
+ }
  let inverse=was.inertia.xyz;let dt=step.dt;
  var x=was.position.xyz;var q=was.rotation;
  var v=(was.linear.xyz+step.gravity*was.inertia.w*dt)*max(0.0,1.0-was.matter.z*dt);
@@ -172,5 +178,6 @@ export const DEBRIS_STEP_PROGRAM = [
   STATIC_WALK_WGSL,
   ROTATE_WGSL,
   DEBRIS_CONTACTS_WGSL,
+  DEBRIS_VIEW_WGSL,
   OWN,
 ].join('\n')

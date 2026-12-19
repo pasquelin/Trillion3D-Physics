@@ -15,6 +15,8 @@ export type DebrisWorldStep = {
   /** Landing speed under which nothing bounces, m/s. */
   bounceFrom: number
   slop: number
+  /** What is simulated (`debrisViewWgsl.ts`), the eye from the origin. */
+  view: { eye: readonly number[]; facing: readonly number[]; halfCone: number; range: number }
 }
 
 /** Why `device` cannot hold `bodies` debris, or none. */
@@ -81,10 +83,14 @@ export async function createDebrisGpu(device: GPUDevice, capacity: number) {
       })
     },
     /** What the next steps read: their constants, and the first `count` records. */
-    setStep({ gravity, dt, bounceFrom, slop }: DebrisWorldStep, count: number) {
+    setStep({ gravity, dt, bounceFrom, slop, view }: DebrisWorldStep, count: number) {
       words.set([gravity[0], gravity[1], gravity[2], dt])
       words[DEBRIS_STEP_AT.bounceFrom] = bounceFrom
       words[DEBRIS_STEP_AT.slop] = slop
+      const cone = view.halfCone > 0
+      words[DEBRIS_STEP_AT.sinHalf] = cone ? Math.sin(view.halfCone) : 0
+      words[DEBRIS_STEP_AT.cosHalf] = cone ? Math.cos(view.halfCone) : 0
+      words.set([...view.eye, view.range, ...view.facing], DEBRIS_STEP_AT.eye)
       sendStep(count)
     },
     /** Takes `by` from the place of the first `count` records, in a submit of its own. */

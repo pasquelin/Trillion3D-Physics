@@ -85,7 +85,8 @@ async function settle() {
   world.forEach((piece, id) => debris.statics.add(id, piece))
   debris.sendWorld([0, 0, 0])
   debris.write(0, records())
-  debris.setStep({ gravity: GRAVITY, dt: STEP, bounceFrom, slop: PENETRATION_SLOP }, BODIES)
+  const view = { eye: [0, 0, 0], facing: [0, 0, 0], halfCone: 0, range: 0 }
+  debris.setStep({ gravity: GRAVITY, dt: STEP, bounceFrom, slop: PENETRATION_SLOP, view }, BODIES)
   const run = async (steps: number) => {
     for (let done = 0; done < steps; done += 60) {
       const encoder = device.createCommandEncoder(),
@@ -144,6 +145,64 @@ test('the driver answers where debris came to rest, read back between its steps'
     const { position, exact } = driver.pose(k)
     assert.ok(exact, `body ${k} is not at rest`)
     assert.ok(Math.abs(position[1] - 0.2) < 0.011, `body ${k} rests at ${position[1]}`)
+  }
+  driver.dispose()
+  device.destroy()
+  assert.deepEqual(errors, [])
+})
+
+test('at 50 km, in the encoder of the host: paused out of view, then at rest on round ground', async () => {
+  const { device, errors } = await openDawn(),
+    [x, z] = [50_000, -50_000]
+  const driver = await createDebrisDriver({ device, capacity: 200, origin: [x, 0, z] })
+  const add = (id: number, shape: Shape, position: number[]) =>
+    driver.addStatic(id, bodyFrom({ motion: 'static', shape, position }))
+  add(1000, { type: 'box', halfExtents: [40, 1, 40] }, [x, -1, z])
+  for (let k = 0; k < 20; k++)
+    add(1001 + k, { type: 'sphere', radius: 1 }, [
+      x + 4 * (k % 5) - 8,
+      0,
+      z + 4 * Math.floor(k / 5) - 8,
+    ])
+  for (let k = 0; k < 200; k++)
+    driver.add(
+      k,
+      bodyFrom({
+        ...{ role: 'debris', shape: { type: 'box', halfExtents: [0.1, 0.1, 0.1] } },
+        position: [x + (k % 20) - 10, 2 + 0.01 * k, z + Math.floor(k / 20) - 5],
+      }),
+    )
+  /** Two steps a frame, in one encoder with the copy the host makes of its own. */
+  const frames = async (count: number) => {
+    for (let k = 0; k < count; k++) {
+      const encoder = device.createCommandEncoder()
+      for (let n = 0; n < 2; n++) driver.step(STEP, encoder)
+      device.queue.submit([encoder.finish()])
+      driver.submitted()
+      if (k % 8 === 0) await device.queue.onSubmittedWorkDone()
+    }
+  }
+  // Everything is farther than 10 m from this eye: nothing falls.
+  driver.setView([x, 100, z], [0, -1, 0], 0, 10)
+  await frames(30)
+  for (let k = 0; k < 200; k++)
+    assert.ok(Math.abs(driver.state(k).position[1] - 2 - 0.01 * k) < 1e-5)
+  driver.setView([x, 10, z], [0, -1, 0], 0, 100)
+  await frames(60)
+  driver.setOrigin([x + 64, 3, z - 128])
+  await frames(900)
+  for (let k = 0; k < 200; k++) {
+    const { position, exact } = driver.pose(k)
+    assert.ok(exact, `body ${k} is not at rest`)
+    // On the floor, or on a ball: never in either.
+    assert.ok(position[1] > 0.089, `body ${k} rests at ${position}`)
+    for (let b = 0; b < 20; b++) {
+      const from = [x + 4 * (b % 5) - 8, 0, z + 4 * Math.floor(b / 5) - 8]
+      assert.ok(
+        Math.hypot(...position.map((v, a) => v - from[a])) > 1.08,
+        `body ${k} is in ball ${b}`,
+      )
+    }
   }
   driver.dispose()
   device.destroy()
