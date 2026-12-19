@@ -39,6 +39,7 @@ function bodyScope(floats: Float32Array, k: number) {
     ...{ position: field(0), rotation: field(1), linear: field(2), angular: field(3) },
     ...{ half: field(4), inertia: field(5), matter: field(6) },
     ...{ at: field(7), facing: field(8) },
+    ...{ previousPosition: field(9), previousRotation: field(10) },
   }
 }
 

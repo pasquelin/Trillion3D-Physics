@@ -38,8 +38,8 @@ test('a device too small for the bodies, the nodes or the triangles is refused, 
   } as GPUSupportedLimits
   const refusal = (bodies: number, nodeCount: number, triangleCount: number) =>
     debrisRefusal({ limits }, bodies, { nodeCount, triangleCount })
-  assert.equal(refusal(33, 100, 100), undefined)
-  assert.match(refusal(50, 1, 1)!, /^the bodies take 7200 bytes, the device binds 4800$/)
+  assert.equal(refusal(27, 100, 100), undefined)
+  assert.match(refusal(50, 1, 1)!, /^the bodies take 8800 bytes, the device binds 4800$/)
   assert.match(refusal(1, 151, 1)!, /^the static nodes /)
   assert.match(refusal(1, 1, 101)!, /^the static triangles /)
 })

@@ -67,4 +67,19 @@ export function writeDebris(floats: Float32Array, slot: number, body: DebrisStar
   put(DEBRIS_AT.matter, [body.friction, body.restitution, ...body.damping])
   put(DEBRIS_AT.at, body.position)
   put(DEBRIS_AT.facing, body.rotation)
+  put(DEBRIS_AT.previousPosition, body.position)
+  put(DEBRIS_AT.previousRotation, body.rotation)
+}
+
+/** Whether the steps to come leave `record` as it is: at rest, its previous pose its own. */
+export function settled(record: Float32Array) {
+  const same = (a: number, b: number, count: number) => {
+    for (let k = 0; k < count; k++) if (record[a + k] !== record[b + k]) return false
+    return true
+  }
+  return (
+    record[DEBRIS_AT.state] === DEBRIS_STATE.asleep &&
+    same(DEBRIS_AT.position, DEBRIS_AT.previousPosition, 3) &&
+    same(DEBRIS_AT.rotation, DEBRIS_AT.previousRotation, 4)
+  )
 }

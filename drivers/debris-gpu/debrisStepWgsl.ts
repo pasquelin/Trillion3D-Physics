@@ -74,9 +74,16 @@ fn strayed(at:vec3f,facing:vec4f,x:vec3f,q:vec4f,half:vec4f)->f32{
  return most;
 }
 
+// A body no step moves was, at the step before, where it is: written once, as it stops.
+fn settle(index:u32,was:DebrisBody){
+ if(all(was.previousPosition.xyz==was.position.xyz)&&all(was.previousRotation==was.rotation)){return;}
+ bodies[index].previousPosition=vec4f(was.position.xyz,0.0);
+ bodies[index].previousRotation=was.rotation;
+}
+
 fn stepBody(index:u32){
  let was=bodies[index];
- if(was.angular.w!=${DEBRIS_STATE.awake}.0){return;}
+ if(was.angular.w!=${DEBRIS_STATE.awake}.0){settle(index,was);return;}
  let inverse=was.inertia.xyz;let dt=step.dt;
  var x=was.position.xyz;var q=was.rotation;
  var v=(was.linear.xyz+step.gravity*was.inertia.w*dt)*max(0.0,1.0-was.matter.z*dt);
@@ -135,7 +142,7 @@ fn stepBody(index:u32){
  if(strayed(at.xyz,facing,x,q,was.half)>${REST_REACH * REST_REACH}){still=0.0;at=vec4f(x,0.0);facing=q;}
  var state=${DEBRIS_STATE.awake}.0;
  if(still>=${REST_TIME}&&touching>0u){state=${DEBRIS_STATE.asleep}.0;v=vec3f(0.0);w=vec3f(0.0);}
- bodies[index]=DebrisBody(vec4f(x,was.position.w),q,vec4f(v,still),vec4f(w,state),was.half,was.inertia,was.matter,at,facing);
+ bodies[index]=DebrisBody(vec4f(x,was.position.w),q,vec4f(v,still),vec4f(w,state),was.half,was.inertia,was.matter,at,facing,vec4f(was.position.xyz,0.0),was.rotation);
 }
 
 @compute @workgroup_size(${DEBRIS_GROUP}) fn stepDebris(@builtin(global_invocation_id) id:vec3u){

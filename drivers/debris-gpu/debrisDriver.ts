@@ -6,7 +6,7 @@ import { GRAVITY, PENETRATION_SLOP, RESTITUTION_THRESHOLD } from '../../web/src/
 import { createDebrisGpu } from './debrisGpu.ts'
 import { DEBRIS_AT, DEBRIS_BODY_FLOATS, DEBRIS_STATE } from './debrisLayout.ts'
 import { createDebrisReader } from './debrisReader.ts'
-import { debrisShape, writeDebris } from './debrisRecord.ts'
+import { debrisShape, settled, writeDebris } from './debrisRecord.ts'
 import { staticTriangles } from './staticTriangles.ts'
 import { staticWorldWords, type StaticPiece } from './staticWorld.ts'
 
@@ -18,7 +18,7 @@ const READ_EVERY = 15
 export type DebrisDriverOptions = {
   /** The host's: the driver opens none, and leaves it open. */
   device: GPUDevice
-  /** The most debris at once, 16384 by default: 144 bytes each on the GPU, twice. */
+  /** The most debris at once, 16384 by default: 176 bytes each on the GPU, twice. */
   capacity?: number
   gravity?: ArrayLike<number>
 }
@@ -67,8 +67,9 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     for (const one of held.values()) {
       const at = DEBRIS_BODY_FLOATS * one.slot
       if (one.rests || one.since >= copy) continue
-      recordOf(one.slot).set(read.subarray(at, at + DEBRIS_BODY_FLOATS))
-      one.rests = read[at + DEBRIS_AT.state] === DEBRIS_STATE.asleep
+      const record = recordOf(one.slot)
+      record.set(read.subarray(at, at + DEBRIS_BODY_FLOATS))
+      one.rests = settled(record)
       if (one.rests) flying--
     }
   })
@@ -99,7 +100,8 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
   const driver = {
     name: DEBRIS_DRIVER,
     /** The records every step writes (`DEBRIS_AT`, `DEBRIS_BODY_FLOATS`): what a host draws flying
-     *  debris from, on the same device, with no read. */
+     *  debris from, on the same device, with no read. Between two steps it draws them between the
+     *  previous pose and the pose. */
     records: gpu.bodies,
     /** The record of body `id` in them; none when this driver does not hold it. */
     slotOf: (id: number) => held.get(id)?.slot,

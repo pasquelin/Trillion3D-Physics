@@ -61,6 +61,10 @@ pub struct DebrisRecord {
     pub still_at: [f32; 4],
     /// Its rotation as `still` began.
     pub still_facing: [f32; 4],
+    /// The position the last step started from, then a number unused: its own once at rest.
+    pub previous_position: [f32; 4],
+    /// The rotation the last step started from.
+    pub previous_rotation: [f32; 4],
 }
 
 /// The parameters of a step.
@@ -158,6 +162,14 @@ mod tests {
             ("matter", offset_of!(DebrisRecord, friction)),
             ("at", offset_of!(DebrisRecord, still_at)),
             ("facing", offset_of!(DebrisRecord, still_facing)),
+            (
+                "previousPosition",
+                offset_of!(DebrisRecord, previous_position),
+            ),
+            (
+                "previousRotation",
+                offset_of!(DebrisRecord, previous_rotation),
+            ),
         ];
         assert_eq!(
             web_table("DEBRIS_AT"),

@@ -1,5 +1,5 @@
 struct DebrisStep{gravity:vec3f,dt:f32,count:f32,bounceFrom:f32,slop:f32,pad:f32,}
-struct DebrisBody{position:vec4f,rotation:vec4f,linear:vec4f,angular:vec4f,half:vec4f,inertia:vec4f,matter:vec4f,at:vec4f,facing:vec4f,}
+struct DebrisBody{position:vec4f,rotation:vec4f,linear:vec4f,angular:vec4f,half:vec4f,inertia:vec4f,matter:vec4f,at:vec4f,facing:vec4f,previousPosition:vec4f,previousRotation:vec4f,}
 struct StaticNode{low:vec3f,a:u32,high:vec3f,b:u32,}
 struct StaticTriangle{a:vec4f,b:vec4f,c:vec4f,}
 fn rotateByQuaternion(q:vec4f,v:vec3f)->vec3f{
@@ -313,9 +313,16 @@ fn strayed(at:vec3f,facing:vec4f,x:vec3f,q:vec4f,half:vec4f)->f32{
  return most;
 }
 
+// A body no step moves was, at the step before, where it is: written once, as it stops.
+fn settle(index:u32,was:DebrisBody){
+ if(all(was.previousPosition.xyz==was.position.xyz)&&all(was.previousRotation==was.rotation)){return;}
+ bodies[index].previousPosition=vec4f(was.position.xyz,0.0);
+ bodies[index].previousRotation=was.rotation;
+}
+
 fn stepBody(index:u32){
  let was=bodies[index];
- if(was.angular.w!=1.0){return;}
+ if(was.angular.w!=1.0){settle(index,was);return;}
  let inverse=was.inertia.xyz;let dt=step.dt;
  var x=was.position.xyz;var q=was.rotation;
  var v=(was.linear.xyz+step.gravity*was.inertia.w*dt)*max(0.0,1.0-was.matter.z*dt);
@@ -374,7 +381,7 @@ fn stepBody(index:u32){
  if(strayed(at.xyz,facing,x,q,was.half)>0.000225){still=0.0;at=vec4f(x,0.0);facing=q;}
  var state=1.0;
  if(still>=0.5&&touching>0u){state=2.0;v=vec3f(0.0);w=vec3f(0.0);}
- bodies[index]=DebrisBody(vec4f(x,was.position.w),q,vec4f(v,still),vec4f(w,state),was.half,was.inertia,was.matter,at,facing);
+ bodies[index]=DebrisBody(vec4f(x,was.position.w),q,vec4f(v,still),vec4f(w,state),was.half,was.inertia,was.matter,at,facing,vec4f(was.position.xyz,0.0),was.rotation);
 }
 
 @compute @workgroup_size(64) fn stepDebris(@builtin(global_invocation_id) id:vec3u){
