@@ -28,14 +28,20 @@ role, and each driver with its reason.
 **Use it for** ordinary rigid bodies: crates, balls, floors, walls, terrain.
 
 - **Driver:** `jolt`. There is no fallback.
-- **Shapes:** `box`, `sphere`, `capsule` (dynamic or static); `mesh` and `heightField` (static only).
-- **Motion:** `static` or `dynamic`. The default is `dynamic`.
-- **Acts after adding:** `setVelocity`, `impulse` (at the centre of mass, or at a world point),
-  `teleport`, `remove`.
+- **Shapes:** `box`, `sphere`, `capsule`, `cylinder`, `hull` and `compound` (static, kinematic or
+  dynamic); `mesh` (static or kinematic); `heightField` (static only).
+- **Motion:** `static`, `kinematic` or `dynamic`. The default is `dynamic`.
+- **Acts after adding:** `setVelocity` and `impulse` (dynamic bodies; `impulse` at the centre of mass,
+  or at a world point), `moveTo` (kinematic bodies), `teleport`, `remove`.
+- **Also on the web:** contacts and sensors, collision filters, queries (`castRay`, `castShape`,
+  `overlap`) and joints (`fixed`, `point`, `hinge`, `slider`). [web.md](web.md) has an example of each.
 - **Pose:** always exact.
 - **Refuses:**
-  - a dynamic `mesh` or `heightField`: `a "mesh" is static, never dynamic`;
+  - a dynamic `mesh`: `a "mesh" is never dynamic`;
+  - a `heightField` that is not static: `a "heightField" is static alone`;
   - a mesh of no area, at `add`: `Jolt refused the mesh: it has no triangle of any area`;
+  - a hull of no volume, at `add`: `Jolt refused the hull: it has no volume`;
+  - `setVelocity` and `impulse` on a static or a kinematic body: `a static body takes no speed`;
   - a body when all the places are taken (16,384 by default, `bodies` option).
 - **In Rust:**
   - The shapes are `Box`, `Sphere` and `Capsule` (dynamic or static), and `Mesh` (static only).
@@ -44,8 +50,8 @@ role, and each driver with its reason.
   - A mesh of no area gives `Error::Driver` at `add`.
   - A full Jolt gives `Error::UnservedRole` (16,384 places by default, `Budget::bodies`).
   - `set_velocity` and `impulse` on a static body give `Error::Refused`:
-    `a static body takes no speed`. The web package does not refuse them. `teleport` works on a
-    static body in Rust.
+    `a static body takes no speed`. The web package refuses them too, with an `Error`. `teleport`
+    works on a static body in Rust.
 
 ## debris
 
