@@ -25,7 +25,7 @@ if (THREADS)
   # Every object, Jolt's included, must carry the atomics and bulk-memory features.
   add_compile_options(-pthread)
   set(NAME joltPhysicsThreads)
-  set(SOURCES src/thread.cpp)
+  set(SOURCES drivers/jolt/world/thread.cpp)
   set(THREAD_OPTIONS -pthread)
   set(THREAD_EXPORTS ",'_jolt_thread_stack'")
 else ()
@@ -56,12 +56,35 @@ add_subdirectory(JoltPhysics/Build Jolt)
 
 if (COOK)
   add_library(joltCook STATIC cook/cook.cpp)
+  target_include_directories(joltCook PRIVATE drivers/jolt)
   target_link_libraries(joltCook PUBLIC Jolt)
   return()
 endif ()
-# The flat C API's sources, shared by the web module, the native library and the native bench.
-set(PHYSICS_SOURCES src/world.cpp src/filters.cpp src/contacts.cpp src/commands.cpp src/shapes.cpp src/report.cpp src/restore.cpp src/carry.cpp src/overlap.cpp src/character.cpp
-  src/buoyancy.cpp src/submerged.cpp src/polyVolume.cpp src/joints.cpp src/jointHolds.cpp src/jointSettings.cpp src/jointMotors.cpp src/keptPath.cpp src/vehicles.cpp src/vehicleSettings.cpp src/vehicleTune.cpp src/vehicleWheelsTune.cpp src/vehicleDrive.cpp src/soft.cpp src/softContacts.cpp src/waterPlanes.cpp src/roundVolume.cpp src/ragdoll.cpp src/ragdollDrive.cpp src/ragdollGrounded.cpp src/ragdollReflexes.cpp src/ragdollBalance.cpp src/ragdollStep.cpp src/ragdollBrace.cpp src/ragdollLying.cpp src/ragdollPassive.cpp src/ragdollEdge.cpp src/ragdollWall.cpp src/ragdollWindmill.cpp src/ragdollRoll.cpp src/ragdollLook.cpp src/ragdollAim.cpp src/ragdollGrab.cpp src/ragdollTargets.cpp src/ragdollShot.cpp src/ragdollActs.cpp src/ragdollActsStand.cpp src/ragdollActsHang.cpp src/ragdollActsObjects.cpp src/ragdollActsBodies.cpp src/ragdollActsWall.cpp src/ragdollRise.cpp src/ragdollCrawl.cpp src/ragdollGround.cpp src/ragdollFracture.cpp src/ragdollJointPose.cpp src/ragdollActsRide.cpp src/ragdollTear.cpp src/ragdollHeld.cpp src/ragdollActsMedia.cpp src/terrain.cpp src/terrainLift.cpp src/terrainWheels.cpp)
+# The flat C API's sources (`drivers/jolt/`), shared by the web module, the native library and the
+# native bench. Their order is the link's: another order gives a module of other bytes.
+set(RAGDOLL_SOURCES
+  ragdoll/ragdoll.cpp ragdoll/ragdollDrive.cpp ragdoll/ragdollGrounded.cpp
+  ragdoll/ragdollReflexes.cpp ragdoll/ragdollBalance.cpp ragdoll/ragdollStep.cpp
+  ragdoll/ragdollBrace.cpp ragdoll/ragdollLying.cpp ragdoll/ragdollPassive.cpp
+  ragdoll/ragdollEdge.cpp ragdoll/ragdollWall.cpp ragdoll/ragdollWindmill.cpp
+  ragdoll/ragdollRoll.cpp ragdoll/ragdollLook.cpp ragdoll/ragdollAim.cpp ragdoll/ragdollGrab.cpp
+  ragdoll/ragdollTargets.cpp ragdoll/ragdollShot.cpp ragdoll/ragdollActs.cpp
+  ragdoll/ragdollActsStand.cpp ragdoll/ragdollActsHang.cpp ragdoll/ragdollActsObjects.cpp
+  ragdoll/ragdollActsBodies.cpp ragdoll/ragdollActsWall.cpp ragdoll/ragdollRise.cpp
+  ragdoll/ragdollCrawl.cpp ragdoll/ragdollGround.cpp ragdoll/ragdollFracture.cpp
+  ragdoll/ragdollJointPose.cpp ragdoll/ragdollActsRide.cpp ragdoll/ragdollTear.cpp
+  ragdoll/ragdollHeld.cpp ragdoll/ragdollActsMedia.cpp)
+set(PHYSICS_SOURCES
+  world/world.cpp world/filters.cpp world/contacts.cpp world/commands.cpp world/shapes.cpp
+  world/report.cpp world/restore.cpp world/carry.cpp world/overlap.cpp character/character.cpp
+  water/buoyancy.cpp water/submerged.cpp water/polyVolume.cpp joints/joints.cpp
+  joints/jointHolds.cpp joints/jointSettings.cpp joints/jointMotors.cpp joints/keptPath.cpp
+  vehicle/vehicles.cpp vehicle/vehicleSettings.cpp vehicle/vehicleTune.cpp
+  vehicle/vehicleWheelsTune.cpp vehicle/vehicleDrive.cpp soft/soft.cpp soft/softContacts.cpp
+  water/waterPlanes.cpp water/roundVolume.cpp
+  ${RAGDOLL_SOURCES}
+  terrain/terrain.cpp terrain/terrainLift.cpp terrain/terrainWheels.cpp)
+list(TRANSFORM PHYSICS_SOURCES PREPEND drivers/jolt/)
 if (NOT EMSCRIPTEN)
   # Jolt is built without RTTI: a constraint of ours derived from its classes (`keptPath.cpp`) too.
   if (MSVC)
@@ -71,11 +94,12 @@ if (NOT EMSCRIPTEN)
   endif ()
   # The C API compiled once, for the library and the bench.
   add_library(trillion3dPhysicsObjects OBJECT ${PHYSICS_SOURCES})
+  target_include_directories(trillion3dPhysicsObjects PRIVATE drivers/jolt)
   target_link_libraries(trillion3dPhysicsObjects PUBLIC Jolt)
   target_compile_options(trillion3dPhysicsObjects PRIVATE ${NATIVE_OPTIONS})
   # The native library: the same C API as the web module, linked by a native application.
   add_library(trillion3dPhysics STATIC $<TARGET_OBJECTS:trillion3dPhysicsObjects>)
-  target_include_directories(trillion3dPhysics PUBLIC src)
+  target_include_directories(trillion3dPhysics PUBLIC drivers/jolt)
   target_link_libraries(trillion3dPhysics PUBLIC Jolt)
   # The native bench (`bench/native.cpp`), for comparison with the web module; never shipped.
   add_executable(joltBench bench/native.cpp $<TARGET_OBJECTS:trillion3dPhysicsObjects> ${PROFILE_SOURCES})
@@ -84,7 +108,8 @@ if (NOT EMSCRIPTEN)
   return()
 endif ()
 
-add_executable(${NAME} ${PHYSICS_SOURCES} src/heap.cpp ${SOURCES} ${PROFILE_SOURCES})
+add_executable(${NAME} ${PHYSICS_SOURCES} drivers/jolt/world/heap.cpp ${SOURCES} ${PROFILE_SOURCES})
+target_include_directories(${NAME} PRIVATE drivers/jolt)
 target_link_libraries(${NAME} PRIVATE Jolt)
 set_target_properties(${NAME} PROPERTIES SUFFIX ".wasm")
 # Jolt is built without RTTI: a constraint of ours derived from its classes (`keptPath.cpp`) too.
