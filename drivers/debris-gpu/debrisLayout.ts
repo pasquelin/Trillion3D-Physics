@@ -33,16 +33,21 @@ export const DEBRIS_BODY_WGSL = `struct DebrisBody{position:vec4f,rotation:vec4f
 export const DEBRIS_STEP_FLOATS = 8
 export const DEBRIS_STEP_WGSL = `struct DebrisStep{gravity:vec3f,dt:f32,count:f32,bounceFrom:f32,slop:f32,pad:f32,}`
 
-/** Words of a node of the static world's tree: its box, and its two children, or a leaf's first
- *  triangle and `LEAF_BIT` with its count. */
+/** Words of a node of a static tree: its box, and its two children, or a leaf's first item and
+ *  `LEAF_BIT` with its count. The items of a static body's tree are its triangles, those of the
+ *  world's tree the static bodies. A body's tree counts its nodes and its triangles from its own first. */
 export const STATIC_NODE_WORDS = 8
 export const LEAF_BIT = 0x80000000
 export const STATIC_NODE_WGSL = `struct StaticNode{low:vec3f,a:u32,high:vec3f,b:u32,}`
 
-/** Floats of a static triangle: its corners, its friction, restitution and active edges (a bit an
+/** Words of a static body: its middle, then where its nodes and its triangles start. */
+export const STATIC_BODY_WORDS = 8
+export const STATIC_BODY_WGSL = `struct StaticBody{at:vec3f,nodes:u32,triangles:u32,}`
+
+/** Floats of a static triangle: its corners from its body's middle, its friction, restitution and active edges (a bit an
  *  edge `k`, from corner `k` to the next) in their fourth numbers. */
 export const STATIC_TRIANGLE_FLOATS = 12
 export const STATIC_TRIANGLE_WGSL = `struct StaticTriangle{a:vec4f,b:vec4f,c:vec4f,}`
 
-/** Nodes a walk of the static world's tree holds at most: a tree deeper is refused. */
+/** Nodes a walk holds at most: 32 of the world's tree and 32 of a body's (`MOST_DEPTH`). */
 export const STATIC_STACK = 64

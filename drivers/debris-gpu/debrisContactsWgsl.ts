@@ -1,11 +1,11 @@
-// What a debris body touches of the static world: the tree walked with the body's box, each triangle
-// met by its shape, up to `MAX_CONTACTS` points kept, the deepest first. A triangle is met from its
+// What a debris body touches of the static world: the trees walked with the body's box
+// (`staticWalkWgsl.ts`), each triangle met by its shape, up to `MAX_CONTACTS` points kept, the deepest first. A triangle is met from its
 // front alone, as Jolt meets a mesh, and the body's centre says which side it is on.
 //
 // What holds a body bears it: `freeMove` stops the centre where the ball inside the shape meets a
 // face, and that ball is itself a contact of every shape, so a body held short of a face always has
 // the contact that takes its speed.
-import { DEBRIS_SHAPE, LEAF_BIT, STATIC_STACK } from './debrisLayout.ts'
+import { DEBRIS_SHAPE } from './debrisLayout.ts'
 
 /** `v` turned by the unit quaternion `q = (x, y, z, w)`: `v + w·t + q.xyz × t`, `t = 2·q.xyz × v`. */
 export const ROTATE_WGSL = `fn rotateByQuaternion(q:vec4f,v:vec3f)->vec3f{
@@ -16,23 +16,26 @@ export const ROTATE_WGSL = `fn rotateByQuaternion(q:vec4f,v:vec3f)->vec3f{
 /** Contact points a body keeps: a box lying in a corner of three walls holds twelve. */
 export const MAX_CONTACTS = 16
 /** How far ahead a contact is found, metres: Jolt's `mSpeculativeContactDistance`. */
-const AHEAD = 0.02
+export const AHEAD = 0.02
 
 export const DEBRIS_CONTACTS_WGSL = `
 const AHEAD=${AHEAD};
-struct DebrisContact{point:vec3f,depth:f32,normal:vec3f,friction:f32,bounce:f32,push:f32,slide:vec3f,}
+struct DebrisContact{arm:vec3f,depth:f32,normal:vec3f,friction:f32,bounce:f32,push:f32,slide:vec3f,}
 var<private> contacts:array<DebrisContact,${MAX_CONTACTS}>;
-var<private> stack:array<u32,${STATIC_STACK}>;
 var<private> touching:u32=0u;
+// The body's centre from the middle of the static body being met, as the triangles are.
+var<private> centre:vec3f=vec3f(0.0);
 
 fn unturn(q:vec4f,v:vec3f)->vec3f{return rotateByQuaternion(vec4f(-q.xyz,q.w),v);}
 
 // Keeps a point: one already there with the same normal is kept once, at its deepest; past the last
-// place it takes the shallowest one's when it is deeper.
+// place it takes the shallowest one's when it is deeper. It is held from the body's centre: the points
+// of two static bodies, each from its own middle, then compare, and lose nothing far from the origin.
 fn keep(point:vec3f,normal:vec3f,depth:f32,matter:vec2f){
+ let arm=point-centre;
  var at=touching;
  for(var k=0u;k<touching;k++){
-  let there=contacts[k].point-point;
+  let there=contacts[k].arm-arm;
   if(dot(there,there)<1e-6&&dot(contacts[k].normal,normal)>0.999){
    if(contacts[k].depth>=depth){return;}
    at=k;break;
@@ -43,7 +46,7 @@ fn keep(point:vec3f,normal:vec3f,depth:f32,matter:vec2f){
   for(var k=1u;k<${MAX_CONTACTS}u;k++){if(contacts[k].depth<contacts[at].depth){at=k;}}
   if(contacts[at].depth>=depth){return;}
  }else if(at==touching){touching++;}
- contacts[at]=DebrisContact(point,depth,normal,matter.x,matter.y,0.0,vec3f(0.0));
+ contacts[at]=DebrisContact(arm,depth,normal,matter.x,matter.y,0.0,vec3f(0.0));
 }
 
 fn cornerOf(t:StaticTriangle,k:u32)->vec3f{
@@ -229,23 +232,16 @@ fn reachOf(q:vec4f,half:vec4f)->vec3f{
 fn findContacts(x:vec3f,q:vec4f,half:vec4f,own:vec2f){
  touching=0u;
  let reach=reachOf(q,half)+AHEAD;
- let low=x-reach;let high=x+reach;
- var held=1u;stack[0]=0u;
- while(held>0u){
-  held--;
-  let node=staticNodes[stack[held]];
-  if(any(node.low>high)||any(node.high<low)){continue;}
-  if((node.b&${LEAF_BIT}u)==0u){stack[held]=node.a;stack[held+1u]=node.b;held+=2u;continue;}
-  let count=node.b&${LEAF_BIT - 1}u;
-  for(var k=0u;k<count;k++){
-   let t=staticTriangles[node.a+k];
-   let n=normalize(cross(t.b.xyz-t.a.xyz,t.c.xyz-t.a.xyz));
-   // Two matters meet at the mean of each (\`world.cpp\`).
-   let matter=0.5*(own+vec2f(t.a.w,t.b.w));
-   if(half.w==${DEBRIS_SHAPE.sphere}.0){ballTouch(t,n,x,half.x,matter);}
-   else if(half.w==${DEBRIS_SHAPE.capsule}.0){capsuleTouch(t,n,x,q,half.xyz,matter);}
-   else{boxTouch(t,n,x,q,half.xyz,matter);}
-  }
+ startWalk(x-reach,x+reach);
+ for(var k=nextTriangle();k!=NONE;k=nextTriangle()){
+  let t=staticTriangles[k];
+  let n=normalize(cross(t.b.xyz-t.a.xyz,t.c.xyz-t.a.xyz));
+  // Two matters meet at the mean of each (\`world.cpp\`).
+  let matter=0.5*(own+vec2f(t.a.w,t.b.w));
+  centre=x-walked.at;
+  if(half.w==${DEBRIS_SHAPE.sphere}.0){ballTouch(t,n,centre,half.x,matter);}
+  else if(half.w==${DEBRIS_SHAPE.capsule}.0){capsuleTouch(t,n,centre,q,half.xyz,matter);}
+  else{boxTouch(t,n,centre,q,half.xyz,matter);}
  }
 }
 
@@ -255,31 +251,22 @@ fn findContacts(x:vec3f,q:vec4f,half:vec4f,own:vec2f){
 // parts it from the face's edges: there it is in contact, short of them it would hang on nothing.
 fn freeMove(x:vec3f,m:vec3f,inner:f32)->f32{
  var free=1.0;
- let to=x+m;
- let low=min(x,to);let high=max(x,to);
- var held=1u;stack[0]=0u;
- while(held>0u){
-  held--;
-  let node=staticNodes[stack[held]];
-  if(any(node.low>high)||any(node.high<low)){continue;}
-  if((node.b&${LEAF_BIT}u)==0u){stack[held]=node.a;stack[held+1u]=node.b;held+=2u;continue;}
-  let count=node.b&${LEAF_BIT - 1}u;
-  for(var k=0u;k<count;k++){
-   let t=staticTriangles[node.a+k];
-   let n=normalize(cross(t.b.xyz-t.a.xyz,t.c.xyz-t.a.xyz));
-   let toward=-dot(n,m);let height=dot(n,x-t.a.xyz);
-   if(toward<=0.0||height<0.0||height>toward){continue;}
-   if(overFace(t,n,x+m*(height/toward))!=3u){continue;}
-   var met=max(0.0,(height-inner)/toward);
-   for(var go=0u;go<8u&&met<free;go++){
-    let c=x+m*met;
-    if(overFace(t,n,c)==3u){break;}
-    let gap=length(c-nearestEdge(t,c).xyz)-inner;
-    if(gap<0.5*AHEAD){break;}
-    met+=gap/length(m);
-   }
-   free=min(free,met);
+ startWalk(min(x,x+m),max(x,x+m));
+ for(var k=nextTriangle();k!=NONE;k=nextTriangle()){
+  let t=staticTriangles[k];let start=x-walked.at;
+  let n=normalize(cross(t.b.xyz-t.a.xyz,t.c.xyz-t.a.xyz));
+  let toward=-dot(n,m);let height=dot(n,start-t.a.xyz);
+  if(toward<=0.0||height<0.0||height>toward){continue;}
+  if(overFace(t,n,start+m*(height/toward))!=3u){continue;}
+  var met=max(0.0,(height-inner)/toward);
+  for(var go=0u;go<8u&&met<free;go++){
+   let c=start+m*met;
+   if(overFace(t,n,c)==3u){break;}
+   let gap=length(c-nearestEdge(t,c).xyz)-inner;
+   if(gap<0.5*AHEAD){break;}
+   met+=gap/length(m);
   }
+  free=min(free,met);
  }
  return free;
 }`

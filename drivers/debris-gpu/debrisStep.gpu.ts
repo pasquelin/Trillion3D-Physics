@@ -11,7 +11,6 @@ import { createDebrisGpu } from './debrisGpu.ts'
 import { DEBRIS_AT, DEBRIS_BODY_FLOATS, DEBRIS_STATE } from './debrisLayout.ts'
 import { writeDebris } from './debrisRecord.ts'
 import { staticTriangles, type Triangles } from './staticTriangles.ts'
-import { staticWorldWords } from './staticWorld.ts'
 
 /** The field's half side, metres, its quads a side, and the bodies. */
 const HALF = 20,
@@ -74,16 +73,17 @@ function records() {
 
 async function settle() {
   const { device, errors, readBuffer } = await openDawn()
-  const world = staticWorldWords([
+  const world = [
     { ...still, position: [0, 0, 0], triangles: hills() },
     ...[-1, 1].flatMap((s) => [
       wall([s * (HALF + 1), 0, 0], [1, 60, HALF + 2]),
       wall([0, 0, s * (HALF + 1)], [HALF + 2, 60, 1]),
     ]),
-  ])
+  ]
   const debris = await createDebrisGpu(device, BODIES),
     bounceFrom = RESTITUTION_THRESHOLD * STEP
-  debris.setWorld(world)
+  world.forEach((piece, id) => debris.statics.add(id, piece))
+  debris.sendWorld()
   debris.write(0, records())
   debris.setStep({ gravity: GRAVITY, dt: STEP, bounceFrom, slop: PENETRATION_SLOP }, BODIES)
   const run = async (steps: number) => {
@@ -96,8 +96,9 @@ async function settle() {
     }
     return new Float32Array(await readBuffer(debris.bodies))
   }
-  // A minute: what still moves then never rests. Then a second more, for what is written at rest.
-  const ended = await run(3600),
+  // Two minutes: after one, a ball or two in 3000 may still roll at the bottom of a hollow, which one
+  // by the last bit of the arithmetic. Then a second more, for what is written at rest.
+  const ended = await run(7200),
     after = await run(60)
   debris.dispose()
   device.destroy()

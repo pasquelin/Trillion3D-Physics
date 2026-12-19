@@ -2,25 +2,76 @@ struct DebrisStep{gravity:vec3f,dt:f32,count:f32,bounceFrom:f32,slop:f32,pad:f32
 struct DebrisBody{position:vec4f,rotation:vec4f,linear:vec4f,angular:vec4f,half:vec4f,inertia:vec4f,matter:vec4f,at:vec4f,facing:vec4f,previousPosition:vec4f,previousRotation:vec4f,}
 struct StaticNode{low:vec3f,a:u32,high:vec3f,b:u32,}
 struct StaticTriangle{a:vec4f,b:vec4f,c:vec4f,}
+struct StaticBody{at:vec3f,nodes:u32,triangles:u32,}
+
+const NONE=0xffffffffu;
+var<private> stack:array<u32,64>;
+var<private> held:u32=0u;
+// The nodes of the stack under this one are of the world's tree.
+var<private> base:u32=0u;
+var<private> low:vec3f=vec3f(0.0);
+var<private> high:vec3f=vec3f(0.0);
+// The body whose triangles are walked, and the bodies and the triangles left of the leaf at hand.
+var<private> walked:StaticBody=StaticBody(vec3f(0.0),0u,0u);
+var<private> bodyAt:u32=0u;
+var<private> bodyEnd:u32=0u;
+var<private> triangleAt:u32=0u;
+var<private> triangleEnd:u32=0u;
+
+fn startWalk(least:vec3f,most:vec3f){
+ low=least;high=most;
+ stack[0]=0u;held=1u;base=1u;
+ bodyAt=0u;bodyEnd=0u;triangleAt=0u;triangleEnd=0u;
+}
+
+// The next triangle whose leaf the box meets, its body in `walked`; NONE past the last.
+fn nextTriangle()->u32{
+ while(triangleAt<triangleEnd||bodyAt<bodyEnd||held>0u){
+  if(triangleAt<triangleEnd){triangleAt++;return triangleAt-1u;}
+  let inBody=held>base;
+  if(!inBody&&bodyAt<bodyEnd){
+   walked=staticBodies[bodyAt];bodyAt++;
+   base=held;stack[held]=0u;held++;
+   continue;
+  }
+  held--;
+  var node:StaticNode;var at=vec3f(0.0);
+  if(inBody){node=staticNodes[walked.nodes+stack[held]];at=walked.at;}
+  else{node=worldNodes[stack[held]];}
+  if(all(node.low<=high-at)&&all(node.high>=low-at)){
+   if((node.b&2147483648u)==0u){stack[held]=node.a;stack[held+1u]=node.b;held+=2u;}
+   else{
+    let count=node.b&2147483647u;
+    if(inBody){triangleAt=walked.triangles+node.a;triangleEnd=triangleAt+count;}
+    else{bodyAt=node.a;bodyEnd=node.a+count;}
+   }
+  }
+  if(!inBody){base=held;}
+ }
+ return NONE;
+}
 fn rotateByQuaternion(q:vec4f,v:vec3f)->vec3f{
  let t=2.0*cross(q.xyz,v);
  return v+q.w*t+cross(q.xyz,t);
 }
 
 const AHEAD=0.02;
-struct DebrisContact{point:vec3f,depth:f32,normal:vec3f,friction:f32,bounce:f32,push:f32,slide:vec3f,}
+struct DebrisContact{arm:vec3f,depth:f32,normal:vec3f,friction:f32,bounce:f32,push:f32,slide:vec3f,}
 var<private> contacts:array<DebrisContact,16>;
-var<private> stack:array<u32,64>;
 var<private> touching:u32=0u;
+// The body's centre from the middle of the static body being met, as the triangles are.
+var<private> centre:vec3f=vec3f(0.0);
 
 fn unturn(q:vec4f,v:vec3f)->vec3f{return rotateByQuaternion(vec4f(-q.xyz,q.w),v);}
 
 // Keeps a point: one already there with the same normal is kept once, at its deepest; past the last
-// place it takes the shallowest one's when it is deeper.
+// place it takes the shallowest one's when it is deeper. It is held from the body's centre: the points
+// of two static bodies, each from its own middle, then compare, and lose nothing far from the origin.
 fn keep(point:vec3f,normal:vec3f,depth:f32,matter:vec2f){
+ let arm=point-centre;
  var at=touching;
  for(var k=0u;k<touching;k++){
-  let there=contacts[k].point-point;
+  let there=contacts[k].arm-arm;
   if(dot(there,there)<1e-6&&dot(contacts[k].normal,normal)>0.999){
    if(contacts[k].depth>=depth){return;}
    at=k;break;
@@ -31,7 +82,7 @@ fn keep(point:vec3f,normal:vec3f,depth:f32,matter:vec2f){
   for(var k=1u;k<16u;k++){if(contacts[k].depth<contacts[at].depth){at=k;}}
   if(contacts[at].depth>=depth){return;}
  }else if(at==touching){touching++;}
- contacts[at]=DebrisContact(point,depth,normal,matter.x,matter.y,0.0,vec3f(0.0));
+ contacts[at]=DebrisContact(arm,depth,normal,matter.x,matter.y,0.0,vec3f(0.0));
 }
 
 fn cornerOf(t:StaticTriangle,k:u32)->vec3f{
@@ -217,23 +268,16 @@ fn reachOf(q:vec4f,half:vec4f)->vec3f{
 fn findContacts(x:vec3f,q:vec4f,half:vec4f,own:vec2f){
  touching=0u;
  let reach=reachOf(q,half)+AHEAD;
- let low=x-reach;let high=x+reach;
- var held=1u;stack[0]=0u;
- while(held>0u){
-  held--;
-  let node=staticNodes[stack[held]];
-  if(any(node.low>high)||any(node.high<low)){continue;}
-  if((node.b&2147483648u)==0u){stack[held]=node.a;stack[held+1u]=node.b;held+=2u;continue;}
-  let count=node.b&2147483647u;
-  for(var k=0u;k<count;k++){
-   let t=staticTriangles[node.a+k];
-   let n=normalize(cross(t.b.xyz-t.a.xyz,t.c.xyz-t.a.xyz));
-   // Two matters meet at the mean of each (`world.cpp`).
-   let matter=0.5*(own+vec2f(t.a.w,t.b.w));
-   if(half.w==1.0){ballTouch(t,n,x,half.x,matter);}
-   else if(half.w==2.0){capsuleTouch(t,n,x,q,half.xyz,matter);}
-   else{boxTouch(t,n,x,q,half.xyz,matter);}
-  }
+ startWalk(x-reach,x+reach);
+ for(var k=nextTriangle();k!=NONE;k=nextTriangle()){
+  let t=staticTriangles[k];
+  let n=normalize(cross(t.b.xyz-t.a.xyz,t.c.xyz-t.a.xyz));
+  // Two matters meet at the mean of each (`world.cpp`).
+  let matter=0.5*(own+vec2f(t.a.w,t.b.w));
+  centre=x-walked.at;
+  if(half.w==1.0){ballTouch(t,n,centre,half.x,matter);}
+  else if(half.w==2.0){capsuleTouch(t,n,centre,q,half.xyz,matter);}
+  else{boxTouch(t,n,centre,q,half.xyz,matter);}
  }
 }
 
@@ -243,31 +287,22 @@ fn findContacts(x:vec3f,q:vec4f,half:vec4f,own:vec2f){
 // parts it from the face's edges: there it is in contact, short of them it would hang on nothing.
 fn freeMove(x:vec3f,m:vec3f,inner:f32)->f32{
  var free=1.0;
- let to=x+m;
- let low=min(x,to);let high=max(x,to);
- var held=1u;stack[0]=0u;
- while(held>0u){
-  held--;
-  let node=staticNodes[stack[held]];
-  if(any(node.low>high)||any(node.high<low)){continue;}
-  if((node.b&2147483648u)==0u){stack[held]=node.a;stack[held+1u]=node.b;held+=2u;continue;}
-  let count=node.b&2147483647u;
-  for(var k=0u;k<count;k++){
-   let t=staticTriangles[node.a+k];
-   let n=normalize(cross(t.b.xyz-t.a.xyz,t.c.xyz-t.a.xyz));
-   let toward=-dot(n,m);let height=dot(n,x-t.a.xyz);
-   if(toward<=0.0||height<0.0||height>toward){continue;}
-   if(overFace(t,n,x+m*(height/toward))!=3u){continue;}
-   var met=max(0.0,(height-inner)/toward);
-   for(var go=0u;go<8u&&met<free;go++){
-    let c=x+m*met;
-    if(overFace(t,n,c)==3u){break;}
-    let gap=length(c-nearestEdge(t,c).xyz)-inner;
-    if(gap<0.5*AHEAD){break;}
-    met+=gap/length(m);
-   }
-   free=min(free,met);
+ startWalk(min(x,x+m),max(x,x+m));
+ for(var k=nextTriangle();k!=NONE;k=nextTriangle()){
+  let t=staticTriangles[k];let start=x-walked.at;
+  let n=normalize(cross(t.b.xyz-t.a.xyz,t.c.xyz-t.a.xyz));
+  let toward=-dot(n,m);let height=dot(n,start-t.a.xyz);
+  if(toward<=0.0||height<0.0||height>toward){continue;}
+  if(overFace(t,n,start+m*(height/toward))!=3u){continue;}
+  var met=max(0.0,(height-inner)/toward);
+  for(var go=0u;go<8u&&met<free;go++){
+   let c=start+m*met;
+   if(overFace(t,n,c)==3u){break;}
+   let gap=length(c-nearestEdge(t,c).xyz)-inner;
+   if(gap<0.5*AHEAD){break;}
+   met+=gap/length(m);
   }
+  free=min(free,met);
  }
  return free;
 }
@@ -275,6 +310,8 @@ fn freeMove(x:vec3f,m:vec3f,inner:f32)->f32{
 @group(0) @binding(1) var<storage,read> staticNodes:array<StaticNode>;
 @group(0) @binding(2) var<storage,read> staticTriangles:array<StaticTriangle>;
 @group(0) @binding(3) var<storage,read_write> bodies:array<DebrisBody>;
+@group(0) @binding(4) var<storage,read> worldNodes:array<StaticNode>;
+@group(0) @binding(5) var<storage,read> staticBodies:array<StaticBody>;
 
 // The spin a torque `l` gives: the inverse inertia, turned as the body is.
 fn spun(q:vec4f,inverse:vec3f,l:vec3f)->vec3f{return rotateByQuaternion(q,inverse*unturn(q,l));}
@@ -331,7 +368,7 @@ fn stepBody(index:u32){
  // What each point leaves at: its bounce where it lands fast enough, else no closer than its gap.
  for(var k=0u;k<touching;k++){
   let c=contacts[k];
-  let speed=dot(c.normal,v+cross(w,c.point-x));
+  let speed=dot(c.normal,v+cross(w,c.arm));
   var leave=min(0.0,c.depth/dt);
   // The speed this step's gravity gave is no part of the landing: a body at rest would hop for ever.
   if(speed<-step.bounceFrom&&speed<=leave){leave=max(leave,-c.bounce*(speed-dot(c.normal,step.gravity)*was.inertia.w*dt));}
@@ -339,7 +376,7 @@ fn stepBody(index:u32){
  }
  for(var turn=0u;turn<10u;turn++){
   for(var k=0u;k<touching;k++){
-   let c=contacts[k];let r=c.point-x;
+   let c=contacts[k];let r=c.arm;
    let speed=v+cross(w,r);
    let along=speed-c.normal*dot(speed,c.normal);
    let fast=length(along);
@@ -354,7 +391,7 @@ fn stepBody(index:u32){
    }
   }
   for(var k=0u;k<touching;k++){
-   let c=contacts[k];let r=c.point-x;
+   let c=contacts[k];let r=c.arm;
    let speed=dot(c.normal,v+cross(w,r));
    let push=max(0.0,c.push+(c.bounce-speed)/gives(q,inverse,r,c.normal));
    let more=c.normal*(push-c.push);
@@ -372,7 +409,7 @@ fn stepBody(index:u32){
  // The overlap past the slop, read where the move left each point.
  for(var turn=0u;turn<2u;turn++){
   for(var k=0u;k<touching;k++){
-   let c=contacts[k];let r=c.point-start;
+   let c=contacts[k];let r=c.arm;
    let over=c.depth-dot(c.normal,x-start+cross(w*dt,r))-step.slop;
    if(over>0.0){x=x+c.normal*(0.2*min(over,0.2));}
   }

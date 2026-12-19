@@ -7,9 +7,14 @@
 //! | Binding | Buffer | Of |
 //! |---|---|---|
 //! | 0 | uniform | one [`DebrisStep`] |
-//! | 1 | storage, read | [`StaticNode`], the tree over the static world's triangles, its root first |
-//! | 2 | storage, read | [`StaticTriangle`], in the order of the tree's leaves |
+//! | 1 | storage, read | [`StaticNode`], a tree over each static body's triangles, its root first |
+//! | 2 | storage, read | [`StaticTriangle`], each body's in the order of its tree's leaves |
 //! | 3 | storage, read and write | [`DebrisRecord`], one per body |
+//! | 4 | storage, read | [`StaticNode`], the tree over the static bodies, its root first |
+//! | 5 | storage, read | [`StaticBody`], in the order of that tree's leaves |
+//!
+//! No tree is more than 31 edges deep. A body's tree counts its nodes and its triangles from its own
+//! first, so it is written once, wherever it lies in the buffers.
 //!
 //! One dispatch of [`ENTRY_POINT`] a step, a workgroup for each [`WORKGROUP_SIZE`] bodies.
 //! Debris meet the static world alone, so each record is stepped by itself.
@@ -83,21 +88,34 @@ pub struct DebrisStep {
     pub pad: f32,
 }
 
-/// A node of the static world's tree.
+/// A node of a tree: of a static body's, or of the one over the static bodies.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StaticNode {
     pub low: [f32; 3],
-    /// Its first child; of a leaf, its first triangle.
+    /// Its first child; of a leaf, its first triangle or static body.
     pub a: u32,
     pub high: [f32; 3],
-    /// Its second child; of a leaf, [`LEAF_BIT`] with its count of triangles.
+    /// Its second child; of a leaf, [`LEAF_BIT`] with its count of them.
     pub b: u32,
 }
 
 pub const LEAF_BIT: u32 = 0x8000_0000;
 
-/// A triangle of the static world.
+/// A static body.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StaticBody {
+    /// Where its triangles' corners are measured from.
+    pub at: [f32; 3],
+    /// Its tree's root among the nodes.
+    pub nodes: u32,
+    /// Its first triangle.
+    pub triangles: u32,
+    pub pad: [u32; 3],
+}
+
+/// A triangle of the static world, its corners measured from its body's `at`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StaticTriangle {
@@ -184,6 +202,7 @@ mod tests {
             4 * web_number("DEBRIS_STEP_FLOATS")
         );
         assert_eq!(size_of::<StaticNode>(), 4 * web_number("STATIC_NODE_WORDS"));
+        assert_eq!(size_of::<StaticBody>(), 4 * web_number("STATIC_BODY_WORDS"));
         assert_eq!(
             size_of::<StaticTriangle>(),
             4 * web_number("STATIC_TRIANGLE_FLOATS")
@@ -222,6 +241,8 @@ mod tests {
             "@binding(1) var<storage,read> staticNodes:array<StaticNode>;",
             "@binding(2) var<storage,read> staticTriangles:array<StaticTriangle>;",
             "@binding(3) var<storage,read_write> bodies:array<DebrisBody>;",
+            "@binding(4) var<storage,read> worldNodes:array<StaticNode>;",
+            "@binding(5) var<storage,read> staticBodies:array<StaticBody>;",
         ] {
             assert!(WGSL.contains(declared), "{declared}");
         }

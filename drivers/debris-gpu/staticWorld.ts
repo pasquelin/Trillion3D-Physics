@@ -1,8 +1,8 @@
-import { binaryTreeOf } from './binaryTree.ts'
+import { binaryTreeOf, itemsOf, type BinaryTreeNode } from './binaryTree.ts'
 import {
   LEAF_BIT,
+  STATIC_BODY_WORDS,
   STATIC_NODE_WORDS,
-  STATIC_STACK,
   STATIC_TRIANGLE_FLOATS,
 } from './debrisLayout.ts'
 import { placed, type Triangles } from './staticTriangles.ts'
@@ -16,26 +16,48 @@ export type StaticPiece = {
   restitution: number
 }
 
-/** The static world's words: its tree, the root first, its triangles in leaf order. */
-export type StaticWords = {
+/** A static body's words: its tree, the root first, its triangles in leaf order, from `centre`. */
+export type StaticTree = {
   nodes: ArrayBuffer
   triangles: Float32Array<ArrayBuffer>
-  nodeCount: number
-  triangleCount: number
+  /** The middle of its box in the world, and the box's half sizes, in doubles. */
+  centre: number[]
+  half: number[]
 }
+
+/** A static body as the world's tree holds it: its box, and where its words start in the buffers. */
+export type PlacedTree = Pick<StaticTree, 'centre' | 'half'> & {
+  firstNode: number
+  firstTriangle: number
+}
+
+/** The words of the tree over the static bodies, and theirs in leaf order. */
+export type WorldTree = { nodes: ArrayBuffer; bodies: ArrayBuffer }
 
 /** An edge whose two faces turn by less than this is inside a surface: Jolt's own five degrees
  *  (`MeshShapeSettings::mActiveEdgeCosThresholdAngle`). */
 const FLAT_COS = Math.cos((5 * Math.PI) / 180)
 /** Two faces back to back, as a sheet's two sides: a rim, and no fold (Jolt's `IsEdgeActive`). */
 const BACK_COS = Math.cos((179 * Math.PI) / 180)
+/** A box no box meets. */
+const NOWHERE = new Float32Array([1e30, 1e30, 1e30, -1e30, -1e30, -1e30])
 
-/** The world's corners of `piece`, nine floats a triangle. */
-function worldCorners({ triangles: { positions, indices }, position, rotation }: StaticPiece) {
-  const points = placed(positions, position, rotation)
-  return Float32Array.from({ length: 3 * indices.length }, (_, k) => {
-    return points[3 * indices[Math.floor(k / 3)] + (k % 3)]
-  })
+/** The corners of `piece`, nine floats a triangle, from the middle of their box. */
+function cornersOf({ triangles: { positions, indices }, position, rotation }: StaticPiece) {
+  const points = placed(positions, position, rotation),
+    low = [Infinity, Infinity, Infinity],
+    high = [-Infinity, -Infinity, -Infinity]
+  for (const index of indices)
+    for (let a = 0; a < 3; a++) {
+      low[a] = Math.min(low[a], points[3 * index + a])
+      high[a] = Math.max(high[a], points[3 * index + a])
+    }
+  const centre = low.map((v, a) => (v + high[a]) / 2),
+    half = low.map((v, a) => (high[a] - v) / 2)
+  const corners = new Float32Array(3 * indices.length)
+  for (let k = 0; k < corners.length; k++)
+    corners[k] = points[3 * indices[Math.floor(k / 3)] + (k % 3)] - centre[k % 3]
+  return { corners, centre, half }
 }
 
 /** The unit normals of the triangles `corners` holds, zero for one of no area. */
@@ -86,73 +108,76 @@ function activeEdges(corners: Float32Array, normals: Float32Array) {
   return active
 }
 
-/** The corners, matter and active edges of every piece, its triangles of no area left out. */
-function gather(pieces: readonly StaticPiece[]) {
-  const kept: { corners: Float32Array; at: number; piece: StaticPiece; edges: number }[] = []
-  for (const piece of pieces) {
-    const corners = worldCorners(piece),
-      normals = normalsOf(corners),
-      edges = activeEdges(corners, normals)
-    for (let t = 0; t < edges.length; t++)
-      if (normals[3 * t] || normals[3 * t + 1] || normals[3 * t + 2])
-        kept.push({ corners, at: 9 * t, piece, edges: edges[t] })
-  }
-  return kept
-}
-
-/** The words of `triangles`' tree, its triangles counted by leaf. */
-function nodeWords(nodes: NonNullable<ReturnType<typeof binaryTreeOf>>['nodes']) {
+/** The words of a tree's nodes. */
+function nodeWords(nodes: readonly BinaryTreeNode[]) {
   const bytes = new ArrayBuffer(4 * STATIC_NODE_WORDS * nodes.length),
     floats = new Float32Array(bytes),
-    words = new Uint32Array(bytes),
-    level = new Uint32Array(nodes.length)
+    words = new Uint32Array(bytes)
   nodes.forEach(({ box, leaf, children }, k) => {
     const at = STATIC_NODE_WORDS * k
     floats.set(box.subarray(0, 3), at)
     floats.set(box.subarray(3, 6), at + 4)
     words[at + 3] = leaf ? leaf.first : children![0]
     words[at + 7] = leaf ? (LEAF_BIT | leaf.count) >>> 0 : children![1]
-    // A walk holds one node a level above the one it is at.
-    if (children) level[children[0]] = level[children[1]] = level[k] + 1
-    if (level[k] + 1 >= STATIC_STACK)
-      throw new RangeError(`The static world's tree is deeper than ${STATIC_STACK} levels.`)
   })
   return bytes
 }
 
-/** The words of a world of no triangle: a binding holds one node and one triangle at least. */
-function emptyWorld(): StaticWords {
-  const nodes = new ArrayBuffer(4 * STATIC_NODE_WORDS)
-  new Float32Array(nodes).set([1e30, 1e30, 1e30, 0, -1e30, -1e30, -1e30])
-  new Uint32Array(nodes)[7] = LEAF_BIT
-  const triangles = new Float32Array(STATIC_TRIANGLE_FLOATS)
-  return { nodes, triangles, nodeCount: 1, triangleCount: 0 }
-}
-
 /**
- * The static world the GPU step meets: every triangle of `pieces` in world space under one tree,
- * built when the static world changes, never in a step that leaves it. A world of no triangle is one
- * leaf that holds none, in a box nothing meets.
+ * The words of one static body, its triangles of no area left out; none when it has no other. They say
+ * nothing of where the body is, nor of the rest of the world: no change elsewhere writes them again.
  */
-export function staticWorldWords(pieces: readonly StaticPiece[]): StaticWords {
-  const kept = gather(pieces),
-    corners = new Float32Array(9 * kept.length)
-  kept.forEach((t, k) => corners.set(t.corners.subarray(t.at, t.at + 9), 9 * k))
-  const built = binaryTreeOf(
-    corners,
-    Uint32Array.from({ length: 3 * kept.length }, (_, k) => k),
+export function staticTree(piece: StaticPiece): StaticTree | undefined {
+  const { corners, centre, half } = cornersOf(piece),
+    normals = normalsOf(corners),
+    edges = activeEdges(corners, normals)
+  const kept = Array.from(edges.keys()).filter(
+    (t) => normals[3 * t] || normals[3 * t + 1] || normals[3 * t + 2],
   )
-  if (!built) return emptyWorld()
+  const bounds = new Float32Array(6 * kept.length)
+  kept.forEach((t, k) => {
+    for (let a = 0; a < 3; a++) {
+      const values = [corners[9 * t + a], corners[9 * t + 3 + a], corners[9 * t + 6 + a]]
+      bounds[6 * k + a] = Math.min(...values)
+      bounds[6 * k + 3 + a] = Math.max(...values)
+    }
+  })
+  const built = binaryTreeOf(itemsOf(bounds))
+  if (!built) return undefined
   const triangles = new Float32Array(STATIC_TRIANGLE_FLOATS * kept.length)
-  built.order.forEach((t, k) => {
-    const { piece, edges } = kept[t],
-      fourth = [piece.friction, piece.restitution, edges]
+  built.order.forEach((item, k) => {
+    const t = kept[item],
+      fourth = [piece.friction, piece.restitution, edges[t]]
     for (let c = 0; c < 3; c++) {
       const at = STATIC_TRIANGLE_FLOATS * k + 4 * c
       triangles.set(corners.subarray(9 * t + 3 * c, 9 * t + 3 * c + 3), at)
       triangles[at + 3] = fourth[c]
     }
   })
-  const nodes = nodeWords(built.nodes)
-  return { nodes, triangles, nodeCount: built.nodes.length, triangleCount: kept.length }
+  return { nodes: nodeWords(built.nodes), triangles, centre, half }
+}
+
+/** The tree over `bodies`, built again as one comes or goes: it reads their boxes alone, no triangle.
+ *  With no body, it is one leaf that holds none, in a box nothing meets. */
+export function worldTree(bodies: readonly PlacedTree[]): WorldTree {
+  const bounds = new Float32Array(6 * bodies.length)
+  bodies.forEach(({ centre, half }, k) => {
+    for (let a = 0; a < 3; a++) {
+      // Wider than its body by more than 32 bits round at this place.
+      const wide = half[a] + 1e-3 + 1e-6 * Math.abs(centre[a])
+      bounds[6 * k + a] = centre[a] - wide
+      bounds[6 * k + 3 + a] = centre[a] + wide
+    }
+  })
+  const { nodes, order } = binaryTreeOf(itemsOf(bounds)) ?? {
+    nodes: [{ box: NOWHERE, leaf: { first: 0, count: 0 } }],
+    order: [],
+  }
+  const words = new ArrayBuffer(4 * STATIC_BODY_WORDS * Math.max(bodies.length, 1))
+  order.forEach((item: number, k: number) => {
+    const { centre, firstNode, firstTriangle } = bodies[item]
+    new Float32Array(words).set(centre, STATIC_BODY_WORDS * k)
+    new Uint32Array(words).set([firstNode, firstTriangle], STATIC_BODY_WORDS * k + 3)
+  })
+  return { nodes: nodeWords(nodes), bodies: words }
 }

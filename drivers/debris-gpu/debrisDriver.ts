@@ -6,9 +6,8 @@ import { GRAVITY, PENETRATION_SLOP, RESTITUTION_THRESHOLD } from '../../web/src/
 import { createDebrisGpu } from './debrisGpu.ts'
 import { DEBRIS_AT, DEBRIS_BODY_FLOATS, DEBRIS_STATE } from './debrisLayout.ts'
 import { createDebrisReader } from './debrisReader.ts'
-import { debrisShape, settled, writeDebris } from './debrisRecord.ts'
+import { debrisShape, settled, touches, writeDebris } from './debrisRecord.ts'
 import { staticTriangles } from './staticTriangles.ts'
-import { staticWorldWords, type StaticPiece } from './staticWorld.ts'
 
 export const DEBRIS_DRIVER = 'debris-gpu'
 
@@ -42,7 +41,6 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
   const records = new Float32Array(DEBRIS_BODY_FLOATS * capacity),
     held = new Map<number, Held>(),
     free: number[] = [],
-    statics = new Map<number, StaticPiece>(),
     /** The static bodies the step cannot meet, and why. */
     unmet = new Map<number, string>()
   let used = 0,
@@ -54,7 +52,7 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     recorded = false,
     disposed = false,
     failed: string | undefined,
-    /** Why the device or the tree takes no static world such as this one. */
+    /** Why the device takes no static world such as this one. */
     unfit: string | undefined
 
   device.lost.then(({ message }) => {
@@ -83,13 +81,13 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     worldChanged = true
     unfit = undefined
   }
-  /** Sends the static world again where it changed; one the device or the tree refuses stops the
-   *  driver. A step recorded and not submitted still reads the last one: the new one waits for it. */
+  /** Sends what changed of the static world; one the device has no room for stops the driver. A step
+   *  recorded and not submitted still reads the last world: the new one waits for its submit. */
   function sendWorld() {
     if (!worldChanged || recorded) return
     worldChanged = false
     try {
-      gpu.setWorld(staticWorldWords([...statics.values()]))
+      gpu.sendWorld()
     } catch (error) {
       if (!(error instanceof RangeError)) throw error
       unfit = error.message
@@ -129,15 +127,18 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     addStatic(id: number, { shape, position, rotation, friction, restitution }: Body) {
       const triangles = staticTriangles(shape)
       if (typeof triangles === 'string') unmet.set(id, triangles)
-      else statics.set(id, { triangles, position, rotation, friction, restitution })
+      else gpu.statics.add(id, { triangles, position, rotation, friction, restitution })
       changeWorld()
     },
-    /** What rested may have rested on it: every body is awake again, and sleeps where it still
-     *  stands. */
+    /** What rested may have rested on it: a body in reach of its box is awake again, and sleeps where
+     *  it still stands. One not yet read at rest may be anywhere: it is awake too. */
     removeStatic(id: number) {
-      if (unmet.delete(id) || !statics.delete(id)) return
+      const gone = gpu.statics.remove(id)
+      if (!gone && !unmet.delete(id)) return
       changeWorld()
+      if (!gone) return
       for (const one of held.values()) {
+        if (one.rests && !touches(recordOf(one.slot), gone)) continue
         if (one.rests) flying++
         one.rests = false
         one.since = reader.copies()
