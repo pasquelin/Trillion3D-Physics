@@ -440,14 +440,26 @@ ships what such a driver is written from, in the module `trillion3d_physics::deb
 |---|---|
 | `WGSL` | the compute shader (`drivers/debris-gpu/debrisStep.wgsl`) |
 | `ENTRY_POINT`, `WORKGROUP_SIZE` | `stepDebris`, and 64 bodies for each workgroup |
-| `DebrisRecord` | one body, as the shader reads and writes it. `repr(C)`. |
-| `DebrisStep` | the parameters of one step: gravity, `dt`, count, bounce limit, slop |
-| `StaticNode`, `StaticTriangle`, `LEAF_BIT` | the tree over the static world's triangles |
-| `SHAPE_*`, `STATE_*` | the values of `DebrisRecord::shape` and `DebrisRecord::state` |
+| `SHIFT_ENTRY_POINT` | `shiftDebris`: takes `DebrisStep::shift` from the place of each record, once the host moved the origin. It reads the bindings 0 and 3 only. |
+| `DebrisRecord` | one body, as the shader reads and writes it. `repr(C)`, 44 floats. It holds the previous pose (`previous_position`, `previous_rotation`). |
+| `DebrisStep` | the parameters of one step: gravity, `dt`, count, bounce limit, slop, `shift`, and the view (`sin_half`, `cos_half`, `eye`, `range`, `facing`) |
+| `StaticNode`, `StaticTriangle`, `LEAF_BIT` | the trees over the triangles and over the static bodies |
+| `StaticBody` | a static body: `at` (where its triangles' corners are measured from), `nodes` (its tree's root) and `triangles` (its first triangle) |
+| `SHAPE_*`, `STATE_*` | the values of `DebrisRecord::shape` and `DebrisRecord::state`. `STATE_PAUSED` (3) is a body held still while the view is elsewhere, its speed kept. |
 | `DRIVER` | the name `debris-gpu`, that the role `Debris` prefers first |
 
-The shader binds four buffers in group 0: a uniform `DebrisStep`, the `StaticNode` tree (read), the
-`StaticTriangle` list (read) and the `DebrisRecord` list (read and write). A unit test checks that the
+The shader binds six buffers in group 0:
+
+| Binding | Buffer |
+|---|---|
+| 0 | uniform: one `DebrisStep` |
+| 1 | read: the `StaticNode` trees, one for each static body over its triangles, its root first |
+| 2 | read: the `StaticTriangle` list, each body's in the order of its tree's leaves |
+| 3 | read and write: the `DebrisRecord` list |
+| 4 | read: the `StaticNode` tree over the static bodies, its root first |
+| 5 | read: the `StaticBody` list, in the order of that tree's leaves |
+
+A body's tree counts its nodes and its triangles from its own first. A unit test checks that the
 layouts equal those of the web driver (`drivers/debris-gpu/debrisLayout.ts`).
 
 To run debris on the GPU, the host does this:

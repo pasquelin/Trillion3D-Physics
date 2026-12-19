@@ -101,12 +101,40 @@ for (let k = 0; k < 180; k++) physics.step() // 1/60 s by default
 const { position, rotation, exact } = physics.pose(ball)
 ```
 
-- `physics.step(seconds)` runs one fixed step of every driver. The default is 1/60 s.
+- `physics.step(seconds, encoder?)` runs one fixed step of every driver. The default is 1/60 s.
+  The optional `encoder` is for the GPU driver ([below](#record-the-gpu-step-in-your-own-encoder)).
 - `physics.pose(id)` answers `{ position, rotation, exact }`. `position` is in metres. `rotation` is
   a unit quaternion `x, y, z, w`.
 - `exact` is `true` when the body is at that place now. A body flying on the GPU gives its start
   place with `exact: false`.
 - Call `step` with the same value each time. A new value makes the Jolt module change its step.
+
+### Record the GPU step in your own encoder
+
+By default, the GPU driver records its step in an encoder of its own and submits it. To record your
+own passes after it in the same encoder, give the encoder to `step`.
+
+```ts
+const encoder = device.createCommandEncoder()
+physics.step(1 / 60, encoder)
+// Record your own passes in `encoder` here.
+device.queue.submit([encoder.finish()])
+physics.submitted()
+```
+
+- `physics.step(seconds, encoder)` records the GPU step in one compute pass of `encoder`. It submits
+  nothing. The Jolt driver ignores `encoder`.
+- You submit the encoder. Then you call `physics.submitted()`. Call it after each submit of an
+  encoder you gave to `step`.
+- The encoder must be submitted because it holds the copy of the records that the driver reads back
+  to find the bodies at rest. The driver maps that copy only after `submitted()`.
+- Until `submitted()`, a static body that you add or remove is not met by the GPU. The next step
+  after `submitted()` meets it.
+- You may record several steps in one encoder before one submit, if they have the same `seconds`.
+- While a recorded step is not submitted, three calls throw an `Error`: `step` without an encoder,
+  `step` with another `seconds`, and `gpuDebris.setOrigin` with a new origin.
+- Without `encoder`, the driver submits its own encoder and calls `submitted` itself.
+- When no debris flies, the GPU driver records nothing. `submitted()` is then still safe to call.
 
 ## Act on a body
 
@@ -125,21 +153,69 @@ While a GPU body flies, `pose` gives only its start place. To draw it, read the 
 `physics.gpuDebris` is `undefined` without a GPU driver.
 
 ```ts
+import { DEBRIS_AT, DEBRIS_BODY_FLOATS, DEBRIS_STATE } from 'trillion3d-physics/debris-gpu'
+
 const debris = physics.gpuDebris
 if (debris) {
   const slot = debris.slotOf(id) // undefined when the GPU driver does not hold this body
   const records: GPUBuffer = debris.records
+  const first = slot === undefined ? 0 : slot * DEBRIS_BODY_FLOATS * 4 // byte offset of the record
+  const [ox, oy, oz] = debris.origin() // add it to a position from the records
+  debris.setOrigin([2000, 0, -3000]) // whole metres, near your eye
+  debris.setView([0, 1.7, 0], [0, 0, -1], Math.PI / 3, 200) // eye, facing, half cone, range
+  console.log(first, ox + oy + oz, DEBRIS_AT.position, DEBRIS_STATE.paused)
 }
 ```
 
+### The records
+
 - `records` is a storage buffer on the host's device. The step writes it each frame. It needs no read.
-- Each body takes `DEBRIS_BODY_FLOATS` (36) floats, 144 bytes, at `slot * 144`.
-- `DEBRIS_AT` names the offsets in a record: `position`, `rotation`, `linear`, `angular`, `state` and
-  more. `DEBRIS_STATE` gives `empty`, `awake` and `asleep`. Both come from
-  `trillion3d-physics/debris-gpu`.
+- Each body takes `DEBRIS_BODY_FLOATS` (44) floats, 176 bytes, at `slot * 176`.
+- `DEBRIS_AT` names the first float of each field of a record: `position`, `maxSpin`, `rotation`,
+  `linear`, `still`, `angular`, `state`, `half`, `shape`, `invInertia`, `gravityScale`, `matter`,
+  `at`, `facing`, `previousPosition` and `previousRotation`. Read the exact numbers in
+  `drivers/debris-gpu/debrisLayout.ts`.
+- `DEBRIS_STATE` gives `empty` (0), `awake` (1), `asleep` (2) and `paused` (3). Both tables come
+  from `trillion3d-physics/debris-gpu`.
 - Bind `records` in your own render pass on the same device. The WGSL text of a record is
   `DEBRIS_BODY_WGSL` in `drivers/debris-gpu/debrisLayout.ts`.
 - A body that fell back to Jolt has no slot. Read its `pose`, which is exact.
+
+### The previous pose
+
+- `previousPosition` and `previousRotation` hold the pose the last step started from.
+- Use them to draw between two steps: blend the previous pose and the pose by the part of the
+  fixed step that has passed since the last one. The records then move smoothly at any frame rate.
+- A body at rest, or paused, has its previous pose equal to its pose.
+- `previousPosition` has the same origin as `position`.
+
+### The origin
+
+- The records hold positions relative to `gpuDebris.origin()`. A world position is the record
+  position plus the origin. The origin is `[0, 0, 0]` at first.
+- A 32-bit float holds a place to a tenth of a millimetre within a kilometre of the origin. It
+  holds a place to four millimetres at 50 km. Move the origin near your eye as you travel.
+- `gpuDebris.setOrigin(at)` moves the origin to `at`, in the world's whole metres. The GPU takes the
+  move from each record in a submit of its own. No triangle of the static world is sent again.
+- `setOrigin` throws a `RangeError` when `at` is not three whole numbers that 32 bits hold.
+  It throws an `Error` while a recorded step is not submitted. Setting the same origin does nothing.
+- `pose` and `state` stay in world coordinates. Only the records change.
+- The facade starts the origin at `[0, 0, 0]`. It gives no option to change that.
+
+### The view
+
+- `gpuDebris.setView(eye, facing, halfCone, range)` tells the GPU where the world is seen from.
+  `eye` is in world coordinates. `facing` is a direction: the driver makes it a unit vector.
+  `halfCone` is in radians. `range` is in metres.
+- A body whose box is farther than `range` from `eye`, or whose box is out of the cone of
+  `halfCone` about `facing`, is paused. Its state is `paused` (3). It stays where it is, and keeps
+  its speed. It goes on from there when it is seen again.
+- This is the rule that the Jolt driver applies to decorative bodies
+  (`drivers/jolt/world/report.cpp`).
+- A `range` or a `halfCone` of 0 limits nothing. Before the first `setView`, every body is seen.
+- A paused body costs the step one test. When no body in view moves, the driver records no step.
+- `setView` throws a `RangeError` for an `eye` or a `facing` that is not three finite numbers, for a
+  `facing` of zeros, and for a negative or non-finite `halfCone` or `range`.
 
 ## When the GPU is missing or lost
 
@@ -151,8 +227,10 @@ the body. The game is told once per reason through `onFallback`.
 | No `gpu` option | at the first `add` of a debris body: `the host gave no GPU device` |
 | The GPU driver fails to start | at the first `add` of a debris body: the error message is the reason |
 | A debris shape other than box, sphere, capsule | at `add`, for that body only |
+| A debris body with `continuous`, or with `contacts` | at `add`, for that body only: the GPU step sweeps no body and tells no contact |
 | The GPU driver is full | at `add`, for that body only |
-| A static shape with no exact triangles (sphere, capsule) | the GPU driver stops; all debris go to Jolt |
+| A static shape with no triangles: a hull of points that bound no volume, or a compound that holds one | the GPU driver stops; all debris go to Jolt |
+| The device has no room for the static world (a buffer over what the device binds) | the GPU driver stops; all debris go to Jolt |
 | The device is lost while it runs | at the next `step`; all debris go to Jolt |
 
 ```ts
@@ -174,8 +252,9 @@ const physics = await createPhysics({
 | Error | Cause |
 |---|---|
 | `UnservedRoleError` | no driver serves the body. It has `role` and `drivers` (each driver with its reason). |
-| `RangeError` | a bad field, an unknown id, a static debris, a mesh with no area, an unknown role, a bad step |
+| `RangeError` | a bad field, an unknown id, a static debris, a mesh with no area, an unknown role, a bad step, a bad origin or view of `gpuDebris` |
 | `Error` | `impulse`, `setVelocity` or `teleport` on a `debris` body |
+| `Error` | `step` without an encoder, `step` with another `seconds`, or `setOrigin` with a new origin, while a recorded step is not submitted |
 | `Error` | the Jolt module was built from another word layout than the package |
 | `Error` | `Jolt: <code> in a command.` after a raw command the module refuses |
 

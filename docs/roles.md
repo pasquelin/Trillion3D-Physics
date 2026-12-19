@@ -55,8 +55,11 @@ role, and each driver with its reason.
 - **Meets** the static world only. Debris meet neither each other nor the other dynamic bodies. This
   holds on both drivers.
 - **Shapes on the GPU:** `box`, `sphere`, `capsule`.
-- **Static shapes the GPU can meet:** `box`, `mesh`, `heightField`. A static `sphere` or `capsule`
-  has no exact triangles. When one exists, the GPU driver stops and all debris go to Jolt.
+- **Static shapes the GPU can meet:** `box`, `sphere`, `capsule`, `cylinder`, `hull`, `compound`,
+  `mesh`, `heightField`. A round shape is met by triangles within a stated error
+  ([architecture.md](architecture.md#the-static-world-on-the-gpu)). A shape with no triangles (a hull
+  that bounds no volume) stops the GPU driver, and all debris go to Jolt.
+- **Refused by the GPU driver, sent to Jolt:** a debris body with `continuous` or `contacts`.
 - **Pose on the GPU:** while the body flies, `pose` gives its start place, with `exact: false`.
   At rest it gives the exact place, with `exact: true`. The GPU driver reads its records back every
   15 steps, so a body is told at rest up to a quarter of a second late.
@@ -68,7 +71,7 @@ role, and each driver with its reason.
     added. This is by design. It holds on both drivers, so a game written without a GPU behaves
     the same with one.
 - **Fallback:** [web.md](web.md#when-the-gpu-is-missing-or-lost) lists the cases and the report.
-- **Capacity:** 16,384 debris by default on the GPU (`debris` option), 144 bytes each, twice.
+- **Capacity:** 16,384 debris by default on the GPU (`debris` option), 176 bytes each, twice.
 - **In Rust:**
   - The crate has no GPU driver. Debris run on Jolt, as decorative bodies, until the host gives its
     own driver in `Config::drivers` under the name `debris::DRIVER` ([rust.md](rust.md#gpu-debris-the-crate-ships-the-data-the-host-writes-the-driver)).
