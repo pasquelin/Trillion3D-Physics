@@ -1,5 +1,6 @@
 // World creation, collision layers, and the exported entry points.
 #include "world/binding.h"
+#include "modules.h"
 #include "world/restore.h"
 #include "terrain/terrain.h"
 
@@ -90,38 +91,38 @@ BoundedPool *bounded = nullptr;
 World &world() { return instance; }
 
 void removeBody(uint32_t index, bool wakes) {
-  if (instance.slots[index].part) return dropRagdollOf(index);
+  if (instance.slots[index].part) return dropPart(index);
   Slot &slot = instance.slots[index];
   const BodyID id = slot.id;
   leaveAll(slot.engine);
   dropJoints(index);
   dropVehicles(index);
-  forgetBody(id);
+  bodyLeaves(id);
   slot = Slot{};
   BodyInterface &bodies = instance.system->GetBodyInterfaceNoLock();
   // A static body gone changes what stands still (`World::staticEpoch`).
   if (bodies.GetMotionType(id) == EMotionType::Static) ++instance.staticEpoch;
   // Gone for good (`wakes`), what rested on it asleep stands on nothing: woken, where Jolt wakes
-  // none of itself (`wakeAbout`) — and a ragdoll planted on it, whose holds may bear it a touch
-  // over it, past what its bounds reach (`rouseStanding`). One that only leaves the simulation
-  // wakes nothing, for its return.
+  // none of itself (`wakeAbout`) — and a module's parts planted on it, which may be borne a touch
+  // over it, past what its bounds reach (`supportGone`). One that only leaves the simulation wakes
+  // nothing, for its return.
   AABox about = bodies.GetTransformedShape(id).GetWorldSpaceBounds();
   bodies.RemoveBody(id);
   bodies.DestroyBody(id);
   if (!wakes) return;
   wakeAbout(about);
-  rouseStanding(id);
+  supportGone(id);
 }
 
 void wakeAbout(AABox about) {
-  // The bodies about it, by its bounds a contact's reach wider. A part of a ragdoll the level of
-  // detail paused waits as it is: woken, its whole ragdoll would fall with nothing to drive it.
+  // The bodies about it, by its bounds a contact's reach wider. A part its module paused waits
+  // as it is: woken, its whole assembly would fall with nothing to drive it.
   about.ExpandBy(Vec3::sReplicate(2 * instance.system->GetPhysicsSettings().mSpeculativeContactDistance));
   AllHitCollisionCollector<CollideShapeBodyCollector> near;
   instance.system->GetBroadPhaseQuery().CollideAABox(about, near);
   BodyInterface &bodies = instance.system->GetBodyInterfaceNoLock();
   for (const BodyID &other : near.mHits)
-    if (!ragdollPaused(instance.engineOf[other.GetIndex()] & INDEX_MASK)) bodies.ActivateBody(other);
+    if (!partPaused(instance.engineOf[other.GetIndex()] & INDEX_MASK)) bodies.ActivateBody(other);
 }
 
 /// Takes out the bodies the step left with a non-finite pose or vertex: the page hears their ids
@@ -263,21 +264,21 @@ uint32_t jolt_step(uint32_t commandWords, float dt, uint32_t frameSteps) {
   trillion::loadCarry();
   trillion::moveCharacter(dt);
   trillion::driveVehicles(dt);
-  trillion::driveRagdolls(dt);
+  trillion::beforeStep(dt);
   if (dt > 0) {
-    // Driven, each ragdoll set on its ground read its ground, or the bodies added within its reach
-    // (`groundHolds`): every body added so far is read (`World::drives`).
+    // Driven, the modules read the bodies added within their parts' reach: every body added so far
+    // is read (`World::drives`).
     ++w.drives;
     w.updateError = uint32_t(w.system->Update(dt, 1, w.temp, w.jobs));
     trillion::replayContacts();
     trillion::leaveSoft();
   }
   trillion::breakJoints(dt);
-  if (dt > 0) trillion::closeHeldRagdolls();
+  if (dt > 0) trillion::afterStep();
   trillion::writeVehicles();
   trillion::writeCharacter();
   trillion::writeSoft();
-  trillion::writeRagdolls();
+  trillion::writeModules();
   const uint32_t posed = trillion::writePoses();
   trillion::dropDiverged();
   return posed;

@@ -119,7 +119,7 @@ uint32_t writePoses() {
   // a body's one rest gate (`Slot::rests`): written while it moves and once as it falls asleep.
   auto emit = [&](uint32_t index, const Body &body, bool asleep) {
     Slot &slot = w.slots[index];
-    // A ragdoll's part is written in its ragdoll's record (`ragdoll.cpp`).
+    // A module's part is written in its module's record (`writeModules`).
     if (slot.part || slot.rests(!asleep, 1)) return;
     if (!asleep) {
       // Awake is not frozen, even when a contact woke a frozen body: placed, it may freeze again.

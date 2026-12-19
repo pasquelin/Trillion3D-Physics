@@ -3,6 +3,7 @@
 // limit springs and motors. A joint past its break force is taken out after the step and
 // reported. Word layouts: layout.ts (JOINT, UNJOINT, MOTOR).
 #include "world/binding.h"
+#include "modules.h"
 #include "joints/jointTable.h"
 #include "world/words.h"
 
@@ -85,14 +86,14 @@ void file(uint32_t index, bool in) {
     list(breakable, 0, joint.listed, [](Joint &o) -> uint32_t & { return o.listed; });
 }
 
-/// Tells the ragdoll a joint hangs a body from, or lets it go of: what one of its parts carries
-/// (`carryBody`) — a joint between a part and a body that is no part.
+/// Tells the module a joint hangs a body from, or lets it go of: what one of its parts carries
+/// (`partJointed`) — a joint between a part and a body that is no part.
 void carry(const Joint &joint, uint32_t index, bool on) {
   if (joint.a == MISS || joint.b == MISS) return;
   const std::vector<Slot> &slots = world().slots;
   if (slots[joint.a].part == slots[joint.b].part) return;
   uint32_t part = slots[joint.a].part ? joint.a : joint.b, other = slots[joint.a].part ? joint.b : joint.a;
-  carryBody(part, slots[other].id, index, on);
+  partJointed(part, slots[other].id, index, on);
 }
 
 /// Counts `joint`, which keeps its bodies apart, on its ends' slots (`on`), or counts it off.
@@ -113,16 +114,16 @@ void take(uint32_t index) {
   carry(joint, index, false);
   if (joint.apart) {
     countApart(joint, false);
-    // The two bodies meet again from now on, and what one hangs from a ragdoll its other parts.
+    // The two bodies meet again from now on, and what one hangs from a part its whole assembly.
     BodyInterface &bodies = world().system->GetBodyInterfaceNoLock();
     for (Body *body : {joint.constraint->GetBody1(), joint.constraint->GetBody2()})
       if (!body->IsStatic()) bodies.InvalidateContactCache(body->GetID());
   }
-  // What it held moves on its own again, asleep or not; a part of a ragdoll the level of detail
-  // paused waits as it is — woken, its whole ragdoll would fall with nothing to drive it —, and one
-  // taken out of the world with its ragdoll is not woken.
+  // What it held moves on its own again, asleep or not; a part its module paused waits as
+  // it is — woken, its whole assembly would fall with nothing to drive it —, and one taken out of
+  // the world with its assembly is not woken.
   for (Body *body : {joint.constraint->GetBody1(), joint.constraint->GetBody2()})
-    if (body->IsDynamic() && body->IsInBroadPhase() && !ragdollPaused(uint32_t(body->GetUserData()) & INDEX_MASK))
+    if (body->IsDynamic() && body->IsInBroadPhase() && !partPaused(uint32_t(body->GetUserData()) & INDEX_MASK))
       world().system->GetBodyInterfaceNoLock().ActivateBody(body->GetID());
   world().system->RemoveConstraint(joint.constraint);
   Joint gone = joint;
@@ -153,13 +154,13 @@ void add(const uint32_t *w) {
   joint.axisA = f2.axis, joint.axisB = f1.axis;
   joint.a = w[3] == MISS ? MISS : w[3] & INDEX_MASK;
   joint.b = w[4] == MISS ? MISS : w[4] & INDEX_MASK;
-  // On a ragdoll's part, it is solved after the ragdoll's own joints and its island over more
-  // position steps; on one the level of detail paused, it waits held off (`pauseJointsOn`).
+  // On a module's part, it is solved after the assembly's own joints and its island over more
+  // position steps; on one its module paused, it waits held off (`pauseJointsOn`).
   for (uint32_t end : {joint.a, joint.b}) {
     if (end == MISS || !world().slots[end].part) continue;
     joint.constraint->SetConstraintPriority(HOLD_PRIORITY);
     joint.constraint->SetNumPositionStepsOverride(HOLD_POSITION_STEPS);
-    if (ragdollPaused(end)) joint.constraint->SetEnabled(false);
+    if (partPaused(end)) joint.constraint->SetEnabled(false);
   }
   world().system->AddConstraint(joint.constraint);
   if (joint.constraint->GetEnabled()) bodies.ActivateConstraint(joint.constraint);
@@ -168,7 +169,7 @@ void add(const uint32_t *w) {
   carry(joint, index, true);
   if ((joint.apart = w[34] != 0)) {
     countApart(joint, true);
-    // The contacts the two had are let go of, and those with the ragdoll one of them is a part of.
+    // The contacts the two had are let go of, and those with the assembly one of them is a part of.
     for (BodyID id : {a, b})
       if (!id.IsInvalid()) bodies.InvalidateContactCache(id);
   }
@@ -197,11 +198,11 @@ uint32_t jointCommand(const uint32_t *w) {
 void pauseJointsOn(uint32_t slot) {
   for (uint32_t i : ends.at(slot)) {
     const Joint &joint = joints[i];
-    bool on = (joint.a == MISS || !ragdollPaused(joint.a)) && (joint.b == MISS || !ragdollPaused(joint.b));
+    bool on = (joint.a == MISS || !partPaused(joint.a)) && (joint.b == MISS || !partPaused(joint.b));
     if (joint.constraint->GetEnabled() == on) continue;
     joint.constraint->SetEnabled(on);
     if (on) continue;
-    // A body it hangs from the paused part — no ragdoll's part — waits asleep with it.
+    // A body it hangs from the paused part — no part itself — waits asleep with it.
     for (Body *body : {joint.constraint->GetBody1(), joint.constraint->GetBody2()})
       if (body->IsDynamic() && !world().slots[world().engineOf[body->GetID().GetIndex()] & INDEX_MASK].part)
         world().system->GetBodyInterfaceNoLock().DeactivateBody(body->GetID());

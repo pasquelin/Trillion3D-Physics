@@ -50,7 +50,7 @@ float restitutionAt(const JPH::Body &body, const JPH::SubShapeID &id);
 /// field's materials, as the page gave them —, or −1 on any other shape or material.
 int terrainRankAt(const JPH::Body &body, const JPH::SubShapeID &id);
 /// The friction two materials of frictions `a` and `b` meet at: the mean of theirs, the world's
-/// rule for every contact (`world.cpp`) and a ragdoll sole's grip on its ground alike.
+/// rule for every contact (`world.cpp`) and a module part's grip on its ground alike.
 inline float combinedFriction(float a, float b) { return 0.5f * (a + b); }
 
 /// The closest hit of `ray` through what `blocks` and `ignored` let it meet, on either face of a
@@ -62,8 +62,7 @@ bool castRayPastHoles(const JPH::NarrowPhaseQuery &query, const JPH::RRayCast &r
 /// The way out of what a shape's cast met at `hit`, toward the shape — the face's own way out
 /// there —: against the axis the cast gives to move what it met out of the shape
 /// (`ShapeCastResult::mPenetrationAxis`), of unit length; none for no axis. What a sweep the page
-/// asks gives as the normal of what it met (`restore.cpp`), and what a ragdoll's sweeps read
-/// (`ragdollGrounded.cpp` facingUp, `ragdollGround.cpp` restingSlope).
+/// asks gives as the normal of what it met (`restore.cpp`), and what a module's sweeps read.
 inline JPH::Vec3 wayOut(const JPH::ShapeCastResult &hit) {
   return -hit.mPenetrationAxis.NormalizedOr(JPH::Vec3::sZero());
 }

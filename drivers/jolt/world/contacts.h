@@ -21,7 +21,7 @@ bool wantsEvents(uint32_t engine);
 /// The engine id of a body a contact names, or `~0u` when that body was removed since.
 uint32_t live(const JPH::BodyID &id);
 /// What a contact callback saw during `Update`: a rigid pair's sub-shape contact added or removed,
-/// a soft body's touch, or a ragdoll's part `a` struck by body `b` — for STRUCK, `point` is the
+/// a soft body's touch, or a module's part `a` struck by body `b` — for STRUCK, `point` is the
 /// impulse it took (N·s, world) and `impulse` the speed `b` came into it at along it (m/s) —;
 /// `passes` whether an ADDED or SOFT pair passes through each other, a sensor's or an overlap's
 /// (its enter an EVENT_OVERLAP: no real touch); `order` is the global order the callbacks ran in.

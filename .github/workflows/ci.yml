@@ -55,10 +55,21 @@ jobs:
             if ! grep -Eq '\bf32x4\.' <<<"$code"; then echo "$module: simd128 missing"; exit 1; fi
             sha256sum "$module"
           done
+      # `-DRAGDOLL=OFF` links without the ragdoll's folder, and exports none of its functions.
+      - name: Build the module without the ragdoll
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          mv drivers/jolt/ragdoll "$RUNNER_TEMP/ragdoll"
+          emcmake cmake -G Ninja -S . -B build/noRagdoll -DCMAKE_BUILD_TYPE=Distribution -DRAGDOLL=OFF
+          cmake --build build/noRagdoll --target joltPhysics
+          node -e '
+            const module = new WebAssembly.Module(require("fs").readFileSync("build/noRagdoll/joltPhysics.wasm"))
+            const names = WebAssembly.Module.exports(module).map((e) => e.name)
+            if (!names.includes("jolt_step") || names.includes("jolt_ragdolls")) process.exit(1)'
       - uses: actions/upload-artifact@v4
         with:
           name: web-modules
-          path: build/*/*.wasm
+          path: build/joltPhysics*/*.wasm
 
   # The native library, the bench that links its objects, and the compiler's cook with the flags
   # the engine's compiler gives it (`packages/asset-compiler-rust/build.rs`); then the bench's

@@ -15,6 +15,9 @@ option(PROFILE "Time Jolt's profiled scopes, for the bench" OFF)
 # The compiler's native cook (`cook/cook.cpp`), linked by the engine's `packages/asset-compiler-rust/build.rs`:
 # plain objects (no link-time bitcode), position independent, same Jolt settings as the web module.
 option(COOK "Build the native cook library for the compiler" OFF)
+# The ragdoll, a module of the Jolt driver (`drivers/jolt/modules.h`): OFF builds without it, its
+# commands refused as `BAD_COMMAND` and its exports absent.
+option(RAGDOLL "Build the ragdoll module" ON)
 if (PROFILE)
   set(PROFILER_IN_DISTRIBUTION ON CACHE BOOL "" FORCE)
   set(JPH_USE_EXTERNAL_PROFILE ON CACHE BOOL "" FORCE)
@@ -62,18 +65,24 @@ if (COOK)
 endif ()
 # The flat C API's sources (`drivers/jolt/`), shared by the web module, the native library and the
 # native bench. Their order is the link's: another order gives a module of other bytes.
-set(RAGDOLL_SOURCES
-  ragdoll/ragdoll.cpp ragdoll/ragdollDrive.cpp ragdoll/ragdollGrounded.cpp
-  ragdoll/ragdollReflexes.cpp ragdoll/ragdollBalance.cpp ragdoll/ragdollStep.cpp
-  ragdoll/ragdollBrace.cpp ragdoll/ragdollLying.cpp ragdoll/ragdollPassive.cpp
-  ragdoll/ragdollEdge.cpp ragdoll/ragdollWall.cpp ragdoll/ragdollWindmill.cpp
-  ragdoll/ragdollRoll.cpp ragdoll/ragdollLook.cpp ragdoll/ragdollAim.cpp ragdoll/ragdollGrab.cpp
-  ragdoll/ragdollTargets.cpp ragdoll/ragdollShot.cpp ragdoll/ragdollActs.cpp
-  ragdoll/ragdollActsStand.cpp ragdoll/ragdollActsHang.cpp ragdoll/ragdollActsObjects.cpp
-  ragdoll/ragdollActsBodies.cpp ragdoll/ragdollActsWall.cpp ragdoll/ragdollRise.cpp
-  ragdoll/ragdollCrawl.cpp ragdoll/ragdollGround.cpp ragdoll/ragdollFracture.cpp
-  ragdoll/ragdollJointPose.cpp ragdoll/ragdollActsRide.cpp ragdoll/ragdollTear.cpp
-  ragdoll/ragdollHeld.cpp ragdoll/ragdollActsMedia.cpp)
+if (RAGDOLL)
+  set(MODULES TRILLION_RAGDOLL=1)
+  set(RAGDOLL_EXPORTS ",'_jolt_ragdolls','_jolt_ragdoll_words','_jolt_reflex_visits','_jolt_held_visits','_jolt_drive_visits','_jolt_scene_cast_visits'")
+  set(RAGDOLL_SOURCES
+    ragdoll/ragdoll.cpp ragdoll/ragdollDrive.cpp ragdoll/ragdollGrounded.cpp
+    ragdoll/ragdollReflexes.cpp ragdoll/ragdollBalance.cpp ragdoll/ragdollStep.cpp
+    ragdoll/ragdollBrace.cpp ragdoll/ragdollLying.cpp ragdoll/ragdollPassive.cpp
+    ragdoll/ragdollEdge.cpp ragdoll/ragdollWall.cpp ragdoll/ragdollWindmill.cpp
+    ragdoll/ragdollRoll.cpp ragdoll/ragdollLook.cpp ragdoll/ragdollAim.cpp ragdoll/ragdollGrab.cpp
+    ragdoll/ragdollTargets.cpp ragdoll/ragdollShot.cpp ragdoll/ragdollActs.cpp
+    ragdoll/ragdollActsStand.cpp ragdoll/ragdollActsHang.cpp ragdoll/ragdollActsObjects.cpp
+    ragdoll/ragdollActsBodies.cpp ragdoll/ragdollActsWall.cpp ragdoll/ragdollRise.cpp
+    ragdoll/ragdollCrawl.cpp ragdoll/ragdollGround.cpp ragdoll/ragdollFracture.cpp
+    ragdoll/ragdollJointPose.cpp ragdoll/ragdollActsRide.cpp ragdoll/ragdollTear.cpp
+    ragdoll/ragdollHeld.cpp ragdoll/ragdollActsMedia.cpp)
+else ()
+  set(MODULES TRILLION_RAGDOLL=0)
+endif ()
 set(PHYSICS_SOURCES
   world/world.cpp world/filters.cpp world/contacts.cpp world/commands.cpp world/shapes.cpp
   world/report.cpp world/restore.cpp world/carry.cpp world/overlap.cpp character/character.cpp
@@ -96,6 +105,7 @@ if (NOT EMSCRIPTEN)
   add_library(trillion3dPhysicsObjects OBJECT ${PHYSICS_SOURCES})
   target_include_directories(trillion3dPhysicsObjects PRIVATE drivers/jolt)
   target_link_libraries(trillion3dPhysicsObjects PUBLIC Jolt)
+  target_compile_definitions(trillion3dPhysicsObjects PRIVATE ${MODULES})
   target_compile_options(trillion3dPhysicsObjects PRIVATE ${NATIVE_OPTIONS})
   # The native library: the same C API as the web module, linked by a native application.
   add_library(trillion3dPhysics STATIC $<TARGET_OBJECTS:trillion3dPhysicsObjects>)
@@ -113,10 +123,11 @@ target_include_directories(${NAME} PRIVATE drivers/jolt)
 target_link_libraries(${NAME} PRIVATE Jolt)
 set_target_properties(${NAME} PROPERTIES SUFFIX ".wasm")
 # Jolt is built without RTTI: a constraint of ours derived from its classes (`keptPath.cpp`) too.
+target_compile_definitions(${NAME} PRIVATE ${MODULES})
 target_compile_options(${NAME} PRIVATE -O3 -msimd128 -fno-rtti)
 target_link_options(${NAME} PRIVATE
   -O3 -msimd128 --no-entry ${THREAD_OPTIONS}
   -sSTANDALONE_WASM=1 -sIMPORTED_MEMORY=1 -sALLOW_MEMORY_GROWTH=1
   -sINITIAL_MEMORY=33554432 -sMAXIMUM_MEMORY=4294967296 -sSTACK_SIZE=1048576
   -sFILESYSTEM=0 -sASSERTIONS=0 -sERROR_ON_UNDEFINED_SYMBOLS=1
-  "-sEXPORTED_FUNCTIONS=['_jolt_init','_jolt_buffer','_jolt_step','_jolt_event_count','_jolt_dropped_events','_jolt_update_error','_jolt_refused_count','_jolt_refused','_jolt_diverged_count','_jolt_diverged','_jolt_centred_count','_jolt_centred','_jolt_centre','_jolt_error','_jolt_active_count','_jolt_owed_leaves','_jolt_cast_buffer','_jolt_cast','_jolt_ignore_set','_jolt_overlap_buffer','_jolt_overlap','_jolt_overlap_hits','_jolt_character','_jolt_water_query','_jolt_water_pieces','_jolt_broken_count','_jolt_broken','_jolt_link_visits','_jolt_break_visits','_jolt_place_visits','_jolt_layout_digest','_jolt_vehicles','_jolt_vehicle_words','_jolt_soft','_jolt_soft_words','_jolt_concurrency','_jolt_restitution','_jolt_penetration_slop','_jolt_fixed_step','_jolt_carry_ids','_jolt_carry_save','_jolt_carry_buffer','_jolt_carry_load','_jolt_wave_buffer','_jolt_water_planes','_jolt_ragdolls','_jolt_ragdoll_words','_jolt_reflex_visits','_jolt_held_visits','_jolt_drive_visits','_jolt_scene_cast_visits','_jolt_field_remakes','_jolt_heap_bytes'${THREAD_EXPORTS}${PROFILE_EXPORTS}]")
+  "-sEXPORTED_FUNCTIONS=['_jolt_init','_jolt_buffer','_jolt_step','_jolt_event_count','_jolt_dropped_events','_jolt_update_error','_jolt_refused_count','_jolt_refused','_jolt_diverged_count','_jolt_diverged','_jolt_centred_count','_jolt_centred','_jolt_centre','_jolt_error','_jolt_active_count','_jolt_owed_leaves','_jolt_cast_buffer','_jolt_cast','_jolt_ignore_set','_jolt_overlap_buffer','_jolt_overlap','_jolt_overlap_hits','_jolt_character','_jolt_water_query','_jolt_water_pieces','_jolt_broken_count','_jolt_broken','_jolt_link_visits','_jolt_break_visits','_jolt_place_visits','_jolt_layout_digest','_jolt_vehicles','_jolt_vehicle_words','_jolt_soft','_jolt_soft_words','_jolt_concurrency','_jolt_restitution','_jolt_penetration_slop','_jolt_fixed_step','_jolt_carry_ids','_jolt_carry_save','_jolt_carry_buffer','_jolt_carry_load','_jolt_wave_buffer','_jolt_water_planes'${RAGDOLL_EXPORTS},'_jolt_field_remakes','_jolt_heap_bytes'${THREAD_EXPORTS}${PROFILE_EXPORTS}]")
