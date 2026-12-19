@@ -3,7 +3,10 @@ import { create, globals } from 'webgpu'
 
 export async function openDawn() {
   Object.assign(globalThis, globals)
-  const adapter = await create([]).requestAdapter()
+  // Held by the global scope to the end: Dawn's devices crash the process once it is collected.
+  const gpu = create([])
+  Object.defineProperty(globalThis.navigator, 'gpu', { value: gpu, configurable: true })
+  const adapter = await gpu.requestAdapter()
   if (!adapter) throw new Error('no WebGPU adapter')
   const device = await adapter.requestDevice(),
     errors: string[] = []
