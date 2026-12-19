@@ -64,7 +64,8 @@ bodies came to rest. None ended under the floor.
 
 These debris meet the static world only, on both drivers. They do not meet each other.
 
-No GPU proof has run from this repository yet. No browser has loaded the package yet.
+The GPU proof (`npm run test:gpu`) passes from this repository on the same machine, in Node. No
+browser has loaded the package yet.
 
 ## Start on the web
 
