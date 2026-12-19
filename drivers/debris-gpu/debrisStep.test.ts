@@ -54,6 +54,7 @@ for (const [name, start, rest] of [
     const [fallen] = run.bodies
     assert.equal(fallen.angular[3], DEBRIS_STATE.asleep)
     near(fallen.position[1], rest, 0.011, 'height')
+    run.step(1)
     const kept = structuredClone(fallen)
     run.step(5)
     assert.deepEqual(run.bodies[0], kept)
@@ -68,6 +69,22 @@ function sheet(half: number, x = 0) {
     triangles: { positions, indices: new Uint32Array([0, 1, 2, 0, 2, 3]) },
   })
 }
+
+test('a record keeps the pose its last step started from, its own one step after it rests', () => {
+  const run = debrisRun([floor()], [body({ position: [0.3, 0.6, 0.2] })])
+  const poseOf = ({ position, rotation }: (typeof run.bodies)[0]) => [
+    ...position.slice(0, 3),
+    ...rotation,
+  ]
+  let before = poseOf(run.bodies[0])
+  for (let rested = 0; rested < 2;) {
+    if (run.bodies[0].angular[3] === DEBRIS_STATE.asleep) rested++
+    run.step(1)
+    const [{ previousPosition, previousRotation }] = run.bodies
+    assert.deepEqual([...previousPosition.slice(0, 3), ...previousRotation], before)
+    before = poseOf(run.bodies[0])
+  }
+})
 
 test('a box at 200 m/s does not pass a sheet of no thickness', () => {
   const run = debrisRun(

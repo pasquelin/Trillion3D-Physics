@@ -4,7 +4,7 @@ export const DEBRIS_SHAPE = { box: 0, sphere: 1, capsule: 2 } as const
 export const DEBRIS_STATE = { empty: 0, awake: 1, asleep: 2 } as const
 
 /** Floats of a body's record (`DEBRIS_BODY_WGSL`), and where each field starts. */
-export const DEBRIS_BODY_FLOATS = 36
+export const DEBRIS_BODY_FLOATS = 44
 export const DEBRIS_AT = {
   position: 0,
   maxSpin: 3,
@@ -21,10 +21,13 @@ export const DEBRIS_AT = {
   /** The pose it had as its clock of stillness (`still`) began. */
   at: 28,
   facing: 32,
+  /** The pose the last step started from: its own once it is at rest. */
+  previousPosition: 36,
+  previousRotation: 40,
 } as const
 
 /** A body: its masses are per unit of mass, which a contact with a body that never moves cancels. */
-export const DEBRIS_BODY_WGSL = `struct DebrisBody{position:vec4f,rotation:vec4f,linear:vec4f,angular:vec4f,half:vec4f,inertia:vec4f,matter:vec4f,at:vec4f,facing:vec4f,}`
+export const DEBRIS_BODY_WGSL = `struct DebrisBody{position:vec4f,rotation:vec4f,linear:vec4f,angular:vec4f,half:vec4f,inertia:vec4f,matter:vec4f,at:vec4f,facing:vec4f,previousPosition:vec4f,previousRotation:vec4f,}`
 
 /** Floats of a step's parameters: gravity and dt, then count, restitution threshold, slop. */
 export const DEBRIS_STEP_FLOATS = 8
