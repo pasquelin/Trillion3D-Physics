@@ -1,5 +1,10 @@
-import { createDebrisDriver, DEBRIS_DRIVER } from '../../drivers/debris-gpu/debrisDriver.ts'
+import {
+  createDebrisDriver,
+  DEBRIS_DRIVER,
+  type DebrisDriver,
+} from '../../drivers/debris-gpu/debrisDriver.ts'
 import type { BodyOptions } from './body.ts'
+import { stopsDebris } from './filter.ts'
 import type { Driver } from './driver.ts'
 import { createJoltDriver, type JoltDriverOptions } from './jolt/joltDriver.ts'
 import { STEP } from './settings.ts'
@@ -15,6 +20,14 @@ export type PhysicsOptions = Partial<JoltDriverOptions> & {
    *  while it ran, a static shape the GPU has no exact triangles for. */
   onFallback?: (fallback: Fallback) => void
 }
+
+/** `debris` without what it cannot honour: it tells no contact, and knows no static body that debris
+ *  pass through. */
+const withinFilters = (debris: DebrisDriver): Driver => ({
+  ...debris,
+  serves: (body) => (body.contacts ? 'it tells no contact' : debris.serves(body)),
+  addStatic: (id, body) => void (stopsDebris(body) && debris.addStatic(id, body)),
+})
 
 export type Physics = Awaited<ReturnType<typeof createPhysics>>
 
@@ -32,7 +45,7 @@ export async function createPhysics(options: PhysicsOptions = {}) {
       )
     : undefined
   if (!gpu) missing[DEBRIS_DRIVER] = 'the host gave no GPU device'
-  const drivers: Driver[] = debris ? [debris, jolt] : [jolt]
+  const drivers: Driver[] = debris ? [withinFilters(debris), jolt] : [jolt]
   const world = createWorld({ drivers, missing, onFallback })
   return {
     ...world,
@@ -40,6 +53,9 @@ export async function createPhysics(options: PhysicsOptions = {}) {
     /** One fixed step, of a sixtieth of a second by default. The GPU records its own in `encoder`,
      *  where one is given: submit it, then call `submitted`. */
     step: (seconds = STEP, encoder?: GPUCommandEncoder) => world.step(seconds, encoder),
+    ...{ moveTo: jolt.moveTo, contacts: jolt.contacts },
+    ...{ castRay: jolt.castRay, castShape: jolt.castShape, overlap: jolt.overlap },
+    ...{ addJoint: jolt.addJoint, removeJoint: jolt.removeJoint, setMotor: jolt.setMotor },
     /** The Jolt module and its raw command words, for the roles with no page yet
      *  (`trillion3d-physics/jolt`). */
     jolt,
