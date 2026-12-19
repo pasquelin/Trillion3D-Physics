@@ -1,0 +1,47 @@
+{
+  "name": "trillion3d-physics",
+  "version": "0.1.0",
+  "description": "Physics by role: a router picks the engine of each body, Jolt Physics in WebAssembly or debris on the GPU.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pasquelin/Trillion3D-Physics.git",
+    "directory": "web"
+  },
+  "keywords": ["physics", "jolt", "webassembly", "webgpu", "rigid-body", "debris"],
+  "type": "module",
+  "sideEffects": false,
+  "engines": { "node": ">=22.18" },
+  "exports": {
+    ".": {
+      "types": "./build/web/src/index.d.ts",
+      "default": "./build/web/src/index.js"
+    },
+    "./jolt": {
+      "types": "./build/web/src/jolt/index.d.ts",
+      "default": "./build/web/src/jolt/index.js"
+    },
+    "./debris-gpu": {
+      "types": "./build/drivers/debris-gpu/index.d.ts",
+      "default": "./build/drivers/debris-gpu/index.js"
+    },
+    "./joltPhysics.wasm": "./build/joltPhysics.wasm"
+  },
+  "files": ["build"],
+  "scripts": {
+    "generate": "node ../core/printRoles.ts && node ../drivers/debris-gpu/printWgsl.ts",
+    "check": "node ../core/printRoles.ts --check && node ../drivers/debris-gpu/printWgsl.ts --check && tsc --noEmit",
+    "test": "node --test \"../core/**/*.test.ts\" \"../drivers/debris-gpu/**/*.test.ts\" \"test/**/*.test.ts\"",
+    "test:gpu": "node --test \"../drivers/debris-gpu/**/*.gpu.ts\"",
+    "build": "node scripts/build.ts",
+    "prepack": "node scripts/build.ts"
+  },
+  "peerDependencies": { "@webgpu/types": ">=0.1.60" },
+  "peerDependenciesMeta": { "@webgpu/types": { "optional": true } },
+  "devDependencies": {
+    "@types/node": "^22.20.2",
+    "@webgpu/types": "^0.1.72",
+    "typescript": "^5.9.3",
+    "webgpu": "0.6.2"
+  }
+}
