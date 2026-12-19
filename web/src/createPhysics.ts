@@ -17,7 +17,7 @@ export type PhysicsOptions = Partial<JoltDriverOptions> & {
   /** The most debris at once on the GPU. */
   debris?: number
   /** Told when bodies do not run where their role prefers, once a reason: no GPU device, one lost
-   *  while it ran, a static shape the GPU has no exact triangles for. */
+   *  while it ran, a static shape the GPU cannot meet. */
   onFallback?: (fallback: Fallback) => void
 }
 
@@ -63,7 +63,11 @@ export async function createPhysics(options: PhysicsOptions = {}) {
     /** The Jolt module and its raw command words, for the roles with no page yet
      *  (`trillion3d-physics/jolt`). */
     jolt,
-    /** Where the GPU holds the debris, none without one: what a host draws the flying ones from. */
-    gpuDebris: debris && { records: debris.records, slotOf: debris.slotOf },
+    /** Where the GPU holds the debris, none without one: what a host draws the flying ones from, the
+     *  origin their places are from, and the view out of which they are paused. */
+    gpuDebris: debris && {
+      ...{ records: debris.records, slotOf: debris.slotOf },
+      ...{ origin: debris.origin, setOrigin: debris.setOrigin, setView: debris.setView },
+    },
   }
 }
