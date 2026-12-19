@@ -1,0 +1,101 @@
+// The debris driver over a device that runs the shipped program on the processor: what it takes,
+// what it says of a body in the air and at rest, and what it never waits for.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { bodyFrom, type BodyOptions, type Shape } from '../../web/src/body.ts'
+import { STEP } from '../../web/src/settings.ts'
+import { createDebrisDriver } from './debrisDriver.ts'
+import { fakeDevice } from './fakeDevice.fixture.ts'
+
+const ball = (more: Partial<BodyOptions> = {}) =>
+  bodyFrom({
+    ...{ role: 'debris', shape: { type: 'sphere', radius: 0.2 }, position: [0, 1, 0] },
+    ...{ restitution: 0, ...more },
+  })
+const still = (shape: Shape, position = [0, -1, 0]) =>
+  bodyFrom({ motion: 'static', shape, position })
+const floor = still({ type: 'box', halfExtents: [5, 1, 5] })
+
+async function opened(capacity = 4) {
+  const gpu = fakeDevice()
+  return { gpu, driver: await createDebrisDriver({ device: gpu.device, capacity }) }
+}
+type Opened = Awaited<ReturnType<typeof opened>>
+async function steps({ gpu, driver }: Opened, count: number) {
+  for (let k = 0; k < count; k++) {
+    driver.step(STEP)
+    if (gpu.counts.reads) await gpu.land()
+  }
+}
+
+test('a body is where it started, not exact, until it is read at rest, then exactly there', async () => {
+  const world = await opened(),
+    { driver, gpu } = world
+  driver.addStatic(9, floor)
+  driver.add(1, ball())
+  await steps(world, 14)
+  assert.deepEqual(driver.pose(1), { position: [0, 1, 0], rotation: [0, 0, 0, 1], exact: false })
+  await steps(world, 120)
+  const { position, exact } = driver.pose(1)
+  assert.ok(exact && Math.abs(position[1] - 0.2) < 0.011, `${position}, exact ${exact}`)
+  const { dispatches } = gpu.counts
+  driver.step(STEP)
+  assert.equal(gpu.counts.dispatches, dispatches, 'a world at rest is stepped no more')
+})
+
+test('a step never waits for a read, and asks no second one while the first is under way', async () => {
+  const { driver, gpu } = await opened()
+  driver.add(1, ball())
+  for (let k = 0; k < 100; k++) driver.step(STEP)
+  assert.deepEqual([gpu.counts.dispatches, gpu.counts.reads], [100, 1])
+})
+
+test('a read asked before a body took the place of another says nothing of it', async () => {
+  const world = await opened(),
+    { driver, gpu } = world
+  driver.addStatic(9, floor)
+  driver.add(1, ball({ position: [0, 0.2, 0] }))
+  for (let k = 0; k < 45; k++) driver.step(STEP)
+  driver.remove(1)
+  driver.add(2, ball({ position: [1, 1, 0] }))
+  assert.equal(driver.slotOf(2), 0)
+  await gpu.land()
+  assert.deepEqual(driver.state(2).position, [1, 1, 0])
+})
+
+test('debris whose ground is taken away fall again, and those still borne sleep again', async () => {
+  const world = await opened(),
+    { driver } = world
+  const block: Shape = { type: 'box', halfExtents: [1, 1, 1] }
+  driver.addStatic(8, still(block, [0, -1, 0]))
+  driver.addStatic(9, still(block, [4, -1, 0]))
+  driver.add(1, ball({ position: [0, 0.2, 0] }))
+  driver.add(2, ball({ position: [4, 0.2, 0] }))
+  await steps(world, 60)
+  assert.deepEqual([driver.pose(1).exact, driver.pose(2).exact], [true, true])
+  driver.removeStatic(8)
+  await steps(world, 60)
+  assert.deepEqual([driver.pose(1).exact, driver.pose(2).exact], [false, true])
+  assert.ok(driver.state(1).position[1] < -1)
+})
+
+test('it refuses what it would do wrongly: a mesh, a body that meets others, one too many', async () => {
+  const { driver } = await opened(1)
+  const mesh: Shape = { type: 'mesh', positions: [0, 0, 0, 0, 0, 1, 1, 0, 0], indices: [0, 1, 2] }
+  assert.match(driver.serves(ball({ shape: mesh })) as string, /no contact for the shape "mesh"/)
+  assert.match(driver.serves(ball({ role: 'prop' })) as string, /meets bodies that move/)
+  assert.equal(driver.serves(ball()), true)
+  driver.add(1, ball())
+  assert.equal(driver.serves(ball()), 'its 1 places are taken')
+  driver.remove(1)
+  assert.equal(driver.serves(ball()), true)
+})
+
+test('a static shape it cannot meet stops it for as long as that shape is there', async () => {
+  const { driver } = await opened()
+  assert.equal(driver.stopped(), undefined)
+  driver.addStatic(9, still({ type: 'sphere', radius: 1 }))
+  assert.equal(driver.stopped(), 'a static sphere has no exact triangles')
+  driver.removeStatic(9)
+  assert.equal(driver.stopped(), undefined)
+})

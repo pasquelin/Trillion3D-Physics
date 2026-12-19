@@ -1,0 +1,91 @@
+// Runs whole WGSL functions — vectors, swizzles, loops — in JavaScript: the web engine's own test
+// runner, without its matrices, halves, atomics and textures, which no program here uses. The
+// shipped text is parsed, not matched: an edit of the shader is what the test runs.
+import { reachedFunctions } from './shaderFunctions.fixture.ts'
+import { builtins } from './shaderRunBuiltins.fixture.ts'
+import { structMakers, structZero } from './shaderRunStructs.fixture.ts'
+import { Translator } from './shaderRunTranslator.fixture.ts'
+import { tokens } from './shaderRunTokens.fixture.ts'
+import { programTypes } from './shaderRunProgramTypes.fixture.ts'
+
+const NAMED =
+  /^(const|var<private>|override(?= \w+:\w+=(?:true|false|\d+u?);)) (\w+)(?::[\w<>]+)?=([^;]+);/gm
+
+/** Each program's compiled run, by its text, the functions asked and the scope's names: a test that
+ *  runs a program again — a fake device's every dispatch — calls it with its new scope values. */
+const compiled = new Map<
+  string,
+  { run: (...values: unknown[]) => unknown; zero: unknown; makers: object }
+>()
+
+/** The functions `names` of a shipped WGSL text, run in JavaScript: vectors as
+ *  arrays, arithmetic by component, scalars broadcast, built-ins by `shaderRunBuiltins.fixture`,
+ *  a structure's constructor by its declaration, bindings by `scope`, constants by it or the text
+ *  — an override at its literal default, a private variable at its initial value. */
+export function shaderRun<T>(source: string, names: string[], scope: object): T {
+  const key = `${names.join(',')}\n${Object.keys(scope).join(',')}\n${source}`
+  let held = compiled.get(key)
+  if (!held) {
+    const zero = structZero(source),
+      makers = structMakers(source),
+      types = programTypes(source)
+    const all: Record<string, unknown> = {
+      ...builtins,
+      ...makers,
+      $zero: zero,
+      ...scope,
+    }
+    const text = reachedFunctions(source, names, all)
+    const js = [...text.matchAll(/(?:@\w+(?:\([^)]*\))?\s*)*fn \w+\(/g)]
+      .map((header, i, all) =>
+        new Translator(tokens(text.slice(header.index, all[i + 1]?.index)), types).functionText(),
+      )
+      .join('\n')
+    // A private variable with an initial value is a variable the functions may write, its own. A
+    // constant is taken where the functions name it or a constant taken names it (`const LV_LOBE_L0 = PI`),
+    // after the constants it names: WGSL's module scope holds in any order — a fragment's constant may
+    // name one its program declares below it (`SP_TILE_SIDE` of `SP_GROUP`) —, JavaScript's `const`
+    // is read only once written. The text's order where none names another.
+    const listed = [...source.matchAll(NAMED)].filter(([, , name]) => !(name in all))
+    const declared: typeof listed = []
+    while (listed.length) {
+      const at = listed.findIndex(([, , name, by]) =>
+        listed.every(([, , other]) => other === name || !new RegExp(`\\b${other}\\b`).test(by)),
+      )
+      declared.push(...listed.splice(Math.max(at, 0), 1))
+    }
+    const named = (name: string, by: string) => new RegExp(`\\b${name}\\b`).test(by)
+    const taken = new Set<string>()
+    const wanted = (name: string) =>
+      named(name, text) || declared.some(([, , other, by]) => taken.has(other) && named(name, by))
+    for (let grew = true; grew;) {
+      grew = false
+      for (const [, , name] of declared)
+        if (!taken.has(name) && wanted(name)) {
+          taken.add(name)
+          grew = true
+        }
+    }
+    const constants = declared
+      .filter(([, , name]) => taken.has(name))
+      .map(
+        ([, kind, name, value]) =>
+          `${kind === 'var<private>' ? 'let' : 'const'} ${name}=${new Translator(tokens(value), types).expression().js};`,
+      )
+    const body = `${constants.join('')}${js};return {${names}};`
+    held = {
+      run: new Function(...Object.keys(all), body) as (...values: unknown[]) => unknown,
+      zero,
+      makers,
+    }
+    compiled.set(key, held)
+  }
+  // The same names in the same order as the compile's: `textureGather` on this scope's reads.
+  const all: Record<string, unknown> = {
+    ...builtins,
+    ...held.makers,
+    $zero: held.zero,
+    ...scope,
+  }
+  return held.run(...Object.values(all)) as T
+}
