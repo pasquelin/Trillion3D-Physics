@@ -59,7 +59,7 @@ is dropped. The page is told once, with the moved and the dropped ids.
 | `step(seconds)` | yes | one fixed step |
 | `pose(id)` | yes | the place and turn it can give now, and whether they are exact |
 | `state(id)` | yes | the last state known: place, turn, speeds, sleep. Another driver goes on from it. |
-| `dispose()` | yes | frees everything |
+| `dispose()` | yes | forgets its bodies and frees what it made; in native code the Jolt world stays until the program ends |
 | `stopped()` | no | the reason it can hold its bodies no more; nothing while it can |
 | `addStatic(id, body)`, `removeStatic(id)` | no | the static bodies, told to a driver that does not simulate them and whose own bodies meet them |
 | `setVelocity`, `impulse`, `teleport` | no | what a game does to a body. A driver without the call cannot do it. |
