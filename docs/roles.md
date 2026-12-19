@@ -5,17 +5,20 @@ A role says what a body is for. The router uses the role to pick a driver. The t
 
 ## Summary
 
-| Role | Drivers, preferred first | Meets | Web facade today |
-|---|---|---|---|
-| `prop` | `jolt` | all bodies | Yes |
-| `debris` | `debris-gpu`, `jolt` | static bodies only | Yes |
-| `character`, `ragdoll`, `vehicle`, `wall`, `cloth`, `hair`, `crowd` | `jolt` | all bodies | No: refused |
+| Role | Drivers, preferred first | Meets | Web facade today | Rust crate today |
+|---|---|---|---|---|
+| `prop` | `jolt` | all bodies | Yes | Yes |
+| `debris` | `debris-gpu`, `jolt` | static bodies only | Yes, with a host GPU device | Yes, on Jolt. A host GPU driver goes first. |
+| `character`, `ragdoll`, `vehicle`, `wall`, `cloth`, `hair`, `crowd` | `jolt` | all bodies | No: refused | No: refused |
 
 - **Meets** is the `meets` field of `roles.json`. `all` means the body collides with every body.
   `static` means it collides with the static bodies only.
 - **Web facade** means `createPhysics` in the `trillion3d-physics` package ([web.md](web.md)).
+- **Rust crate** means `Physics` in the crate `trillion3d-physics` ([rust.md](rust.md)).
 - The Jolt driver of the web package serves only `prop` and `debris`
   (`SERVED` in `web/src/jolt/joltDriver.ts`).
+- The Jolt driver of the Rust crate serves only `prop` and `debris` (`Jolt::serves` in
+  `rust/src/jolt/mod.rs`).
 
 A body of a role no driver can serve is refused with an `UnservedRoleError`. The message names the
 role, and each driver with its reason.
@@ -34,6 +37,15 @@ role, and each driver with its reason.
   - a dynamic `mesh` or `heightField`: `a "mesh" is static, never dynamic`;
   - a mesh of no area, at `add`: `Jolt refused the mesh: it has no triangle of any area`;
   - a body when all the places are taken (16,384 by default, `bodies` option).
+- **In Rust:**
+  - The shapes are `Box`, `Sphere` and `Capsule` (dynamic or static), and `Mesh` (static only).
+    The crate has no height field.
+  - A dynamic mesh gives `Error::UnservedRole`. The reason is `a mesh is static, never dynamic`.
+  - A mesh of no area gives `Error::Driver` at `add`.
+  - A full Jolt gives `Error::UnservedRole` (16,384 places by default, `Budget::bodies`).
+  - `set_velocity` and `impulse` on a static body give `Error::Refused`:
+    `a static body takes no speed`. The web package does not refuse them. `teleport` works on a
+    static body in Rust.
 
 ## debris
 
@@ -57,6 +69,16 @@ role, and each driver with its reason.
     the same with one.
 - **Fallback:** [web.md](web.md#when-the-gpu-is-missing-or-lost) lists the cases and the report.
 - **Capacity:** 16,384 debris by default on the GPU (`debris` option), 144 bytes each, twice.
+- **In Rust:**
+  - The crate has no GPU driver. Debris run on Jolt, as decorative bodies, until the host gives its
+    own driver in `Config::drivers` under the name `debris::DRIVER` ([rust.md](rust.md#gpu-debris-the-crate-ships-the-data-the-host-writes-the-driver)).
+  - The first debris body then gives a `Notice::Fallback` for `debris-gpu`.
+    The reason is `this host has no such driver`.
+  - Shapes: `Box`, `Sphere`, `Capsule`. The crate has no height field.
+  - `motion: Motion::Static` gives `Error::InvalidBody`, at `add`.
+  - `set_velocity`, `impulse` and `teleport` give `Error::Refused`:
+    `a debris body moves by itself once added`. This holds with and without a host driver.
+  - Poses from Jolt are always exact. A host driver gives its own `exact`.
 
 ## character, ragdoll, vehicle, wall, cloth, hair, crowd
 
@@ -65,6 +87,9 @@ role, and each driver with its reason.
 
 - **Web facade:** none yet. `physics.add({ role: 'cloth', ... })` throws an `UnservedRoleError`. The
   message says `the web package has no page for the role "cloth" yet, only raw command words`.
+- **Rust crate:** `physics.add(Body { role: Role::Cloth, .. })` gives `Error::UnservedRole`. The
+  reason of `jolt` is `this crate has no page for the role "cloth" yet, only raw command words`.
+  Raw command words go through `physics.driver_mut::<Jolt>()` ([rust.md](rust.md#raw-command-words)).
 - **Code behind the roles:** the C++ folders are `drivers/jolt/character/`, `ragdoll/`, `vehicle/`
   and `soft/` (cloths, ropes, volumes). No folder carries the name `wall`, `hair` or `crowd`. Read
   the code before you rely on one of them.
@@ -91,6 +116,11 @@ physics.step()
 - A raw body, written with `put`, is unknown to the facade. `pose` and `remove` do not see it.
 - The module refuses a command it does not know, or a module command of a build without the
   module. `step` then throws an error such as `Jolt: BAD_COMMAND in a command.`
+
+In Rust, the same route is `Jolt::write` (an `unsafe` function), `Jolt::engine_id` and
+`Jolt::raw_poses`. The words come from `trillion3d_physics::jolt::layout`
+([rust.md](rust.md#raw-command-words)). The ragdoll commands need the feature `ragdoll`, which is on
+by default.
 
 This route is for hosts that need a role before the facade has a page for it. The layout may
 change. `LAYOUT_DIGEST` in `web/src/jolt/layout.ts` makes the package refuse a module built from

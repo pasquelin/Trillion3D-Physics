@@ -14,7 +14,7 @@ drivers/
     ragdoll/          a module: a build can leave it out
   debris-gpu/         debris stepped on the GPU: WGSL, its record layout, its static world
 web/                  the npm package (TypeScript): the router, the world, the facade
-rust/                 a Rust crate, in progress
+rust/                 the Rust crate: the router, the world, the Jolt driver (Cargo.toml is at the root)
 cook/  bench/  docs/
 JoltPhysics/          the pinned upstream, never edited
 ```
