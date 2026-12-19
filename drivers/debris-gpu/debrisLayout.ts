@@ -1,0 +1,45 @@
+/** What a debris body is to the GPU step: the shapes it has a contact for. */
+export const DEBRIS_SHAPE = { box: 0, sphere: 1, capsule: 2 } as const
+/** A slot's state: no body, one simulated, one at rest. */
+export const DEBRIS_STATE = { empty: 0, awake: 1, asleep: 2 } as const
+
+/** Floats of a body's record (`DEBRIS_BODY_WGSL`), and where each field starts. */
+export const DEBRIS_BODY_FLOATS = 36
+export const DEBRIS_AT = {
+  position: 0,
+  maxSpin: 3,
+  rotation: 4,
+  linear: 8,
+  still: 11,
+  angular: 12,
+  state: 15,
+  half: 16,
+  shape: 19,
+  invInertia: 20,
+  gravityScale: 23,
+  matter: 24,
+  /** The pose it had as its clock of stillness (`still`) began. */
+  at: 28,
+  facing: 32,
+} as const
+
+/** A body: its masses are per unit of mass, which a contact with a body that never moves cancels. */
+export const DEBRIS_BODY_WGSL = `struct DebrisBody{position:vec4f,rotation:vec4f,linear:vec4f,angular:vec4f,half:vec4f,inertia:vec4f,matter:vec4f,at:vec4f,facing:vec4f,}`
+
+/** Floats of a step's parameters: gravity and dt, then count, restitution threshold, slop. */
+export const DEBRIS_STEP_FLOATS = 8
+export const DEBRIS_STEP_WGSL = `struct DebrisStep{gravity:vec3f,dt:f32,count:f32,bounceFrom:f32,slop:f32,pad:f32,}`
+
+/** Words of a node of the static world's tree: its box, and its two children, or a leaf's first
+ *  triangle and `LEAF_BIT` with its count. */
+export const STATIC_NODE_WORDS = 8
+export const LEAF_BIT = 0x80000000
+export const STATIC_NODE_WGSL = `struct StaticNode{low:vec3f,a:u32,high:vec3f,b:u32,}`
+
+/** Floats of a static triangle: its corners, its friction, restitution and active edges (a bit an
+ *  edge `k`, from corner `k` to the next) in their fourth numbers. */
+export const STATIC_TRIANGLE_FLOATS = 12
+export const STATIC_TRIANGLE_WGSL = `struct StaticTriangle{a:vec4f,b:vec4f,c:vec4f,}`
+
+/** Nodes a walk of the static world's tree holds at most: a tree deeper is refused. */
+export const STATIC_STACK = 64
