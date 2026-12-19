@@ -42,6 +42,8 @@ pub const STATE_EMPTY: f32 = 0.0;
 pub const STATE_AWAKE: f32 = 1.0;
 /// [`DebrisRecord::state`]: a body at rest, its place exact.
 pub const STATE_ASLEEP: f32 = 2.0;
+/// [`DebrisRecord::state`]: a body held still while the view is elsewhere, its speed kept.
+pub const STATE_PAUSED: f32 = 3.0;
 
 /// A body, as the shader reads and writes it.
 #[repr(C)]
@@ -75,7 +77,7 @@ pub struct DebrisRecord {
     pub previous_rotation: [f32; 4],
 }
 
-/// The parameters of a step.
+/// The parameters of a step. A view left at zero sees every body.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DebrisStep {
@@ -88,10 +90,19 @@ pub struct DebrisStep {
     pub bounce_from: f32,
     /// How far a body sinks before a contact pushes it out, metres: the web driver gives 0.005.
     pub slop: f32,
-    pub pad: f32,
+    /// The sine of the view cone's half angle.
+    pub sin_half: f32,
     /// How far the origin just moved, read by [`SHIFT_ENTRY_POINT`] alone.
     pub shift: [f32; 3],
-    pub pad2: f32,
+    /// The cosine of the view cone's half angle.
+    pub cos_half: f32,
+    /// The eye, from the origin.
+    pub eye: [f32; 3],
+    /// How far from the eye a body is simulated, metres; 0, however far.
+    pub range: f32,
+    /// The unit axis of the view cone.
+    pub facing: [f32; 3],
+    pub pad: f32,
 }
 
 /// A node of a tree: of a static body's, or of the one over the static bodies.
@@ -227,6 +238,7 @@ mod tests {
             ("empty", STATE_EMPTY),
             ("awake", STATE_AWAKE),
             ("asleep", STATE_ASLEEP),
+            ("paused", STATE_PAUSED),
         ];
         assert_eq!(
             web_table("DEBRIS_SHAPE"),

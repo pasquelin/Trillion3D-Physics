@@ -1,7 +1,7 @@
 /** What a debris body is to the GPU step: the shapes it has a contact for. */
 export const DEBRIS_SHAPE = { box: 0, sphere: 1, capsule: 2 } as const
-/** A slot's state: no body, one simulated, one at rest. */
-export const DEBRIS_STATE = { empty: 0, awake: 1, asleep: 2 } as const
+/** A slot's state: no body, one simulated, one at rest, one held still while the view is elsewhere. */
+export const DEBRIS_STATE = { empty: 0, awake: 1, asleep: 2, paused: 3 } as const
 
 /** Floats of a body's record (`DEBRIS_BODY_WGSL`), and where each field starts. */
 export const DEBRIS_BODY_FLOATS = 44
@@ -30,17 +30,22 @@ export const DEBRIS_AT = {
 export const DEBRIS_BODY_WGSL = `struct DebrisBody{position:vec4f,rotation:vec4f,linear:vec4f,angular:vec4f,half:vec4f,inertia:vec4f,matter:vec4f,at:vec4f,facing:vec4f,previousPosition:vec4f,previousRotation:vec4f,}`
 
 /** Floats of a step's parameters, and where each field starts. `shift` is read by `shiftDebris`
- *  alone: how far the origin just moved. */
-export const DEBRIS_STEP_FLOATS = 12
+ *  alone: how far the origin just moved. A view of zeros sees everything. */
+export const DEBRIS_STEP_FLOATS = 20
 export const DEBRIS_STEP_AT = {
   gravity: 0,
   dt: 3,
   count: 4,
   bounceFrom: 5,
   slop: 6,
+  sinHalf: 7,
   shift: 8,
+  cosHalf: 11,
+  eye: 12,
+  range: 15,
+  facing: 16,
 } as const
-export const DEBRIS_STEP_WGSL = `struct DebrisStep{gravity:vec3f,dt:f32,count:f32,bounceFrom:f32,slop:f32,pad:f32,shift:vec3f,}`
+export const DEBRIS_STEP_WGSL = `struct DebrisStep{gravity:vec3f,dt:f32,count:f32,bounceFrom:f32,slop:f32,sinHalf:f32,shift:vec3f,cosHalf:f32,eye:vec3f,range:f32,facing:vec3f,pad:f32,}`
 
 /** Words of a node of a static tree: its box, and its two children, or a leaf's first item and
  *  `LEAF_BIT` with its count. The items of a static body's tree are its triangles, those of the

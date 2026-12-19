@@ -6,6 +6,7 @@ import { GRAVITY, PENETRATION_SLOP, RESTITUTION_THRESHOLD, STEP } from '../../we
 import { MAX_CONTACTS } from './debrisContactsWgsl.ts'
 import {
   DEBRIS_BODY_FLOATS,
+  DEBRIS_STEP_FLOATS,
   STATIC_BODY_WORDS,
   STATIC_NODE_WORDS,
   STATIC_TRIANGLE_FLOATS,
@@ -92,8 +93,10 @@ export function stepOver(world: StaticBytes, records: Float32Array, words: Array
     bodies,
     step: {
       ...{ gravity: [words[0], words[1], words[2]], dt: words[3] },
-      ...{ count: words[4], bounceFrom: words[5], slop: words[6], pad: 0 },
-      shift: [words[8], words[9], words[10]],
+      ...{ count: words[4], bounceFrom: words[5], slop: words[6], sinHalf: words[7] },
+      ...{ shift: [words[8], words[9], words[10]], cosHalf: words[11] },
+      ...{ eye: [words[12], words[13], words[14]], range: words[15] },
+      ...{ facing: [words[16], words[17], words[18]], pad: 0 },
     },
     contacts: new Array(MAX_CONTACTS),
     stack: [],
@@ -116,6 +119,6 @@ export function debrisRun(world: readonly StaticPiece[], starts: readonly Debris
   const bounceFrom = RESTITUTION_THRESHOLD * STEP
   return stepOver(staticBytes(world), floats, [
     ...[...GRAVITY, STEP, starts.length, bounceFrom, PENETRATION_SLOP],
-    ...[0, 0, 0, 0, 0],
+    ...new Array(DEBRIS_STEP_FLOATS - 7).fill(0),
   ])
 }

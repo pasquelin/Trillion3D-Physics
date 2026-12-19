@@ -87,14 +87,15 @@ export function touches(
   )
 }
 
-/** Whether the steps to come leave `record` as it is: at rest, its previous pose its own. */
-export function settled(record: Float32Array) {
+/** Whether the steps to come leave `record` as it is while the view stays: at rest or paused, its
+ *  previous pose its own. */
+export function steady(record: Float32Array) {
   const same = (a: number, b: number, count: number) => {
     for (let k = 0; k < count; k++) if (record[a + k] !== record[b + k]) return false
     return true
   }
   return (
-    record[DEBRIS_AT.state] === DEBRIS_STATE.asleep &&
+    record[DEBRIS_AT.state] !== DEBRIS_STATE.awake &&
     same(DEBRIS_AT.position, DEBRIS_AT.previousPosition, 3) &&
     same(DEBRIS_AT.rotation, DEBRIS_AT.previousRotation, 4)
   )
