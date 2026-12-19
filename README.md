@@ -32,16 +32,16 @@ never names a driver.
   of command words and writes a buffer of poses. The cost of the boundary does not grow with the
   number of bodies.
 - **Modules you can leave out.** `-DRAGDOLL=OFF` builds Jolt without the ragdoll. The other modules
-  are unchanged.
+  are unchanged. The Rust crate has the feature `ragdoll`, on by default.
 - **Jolt stays unmodified.** `JoltPhysics/` is the pinned upstream. This repository adds code beside it.
 
 ## Roles
 
-| Role | Driver (fallback) | Why | What the web package offers today |
-|---|---|---|---|
-| `prop` | `jolt` | Rigid bodies of any size, static or dynamic. | Yes: box, sphere, capsule, static mesh, static height field. |
-| `debris` | `debris-gpu` (`jolt`) | Thousands of small bodies that meet only the static world, stepped on the GPU. | Yes: box, sphere, capsule. Needs a host GPU device for the GPU driver. |
-| `character`, `ragdoll`, `vehicle`, `wall`, `cloth`, `hair`, `crowd` | `jolt` | Jolt has the code for them. | No. The facade refuses them. Raw command words reach them ([docs/roles.md](docs/roles.md)). |
+| Role | Driver (fallback) | Why | What the web package offers today | What the Rust crate offers today |
+|---|---|---|---|---|
+| `prop` | `jolt` | Rigid bodies of any size, static or dynamic. | Yes: box, sphere, capsule, static mesh, static height field. | Yes: box, sphere, capsule, static mesh. No height field. |
+| `debris` | `debris-gpu` (`jolt`) | Thousands of small bodies that meet only the static world, stepped on the GPU. | Yes: box, sphere, capsule. Needs a host GPU device for the GPU driver. | Yes: box, sphere, capsule, on Jolt. The crate has no GPU driver: the host writes it. |
+| `character`, `ragdoll`, `vehicle`, `wall`, `cloth`, `hair`, `crowd` | `jolt` | Jolt has the code for them. | No. The facade refuses them. Raw command words reach them ([docs/roles.md](docs/roles.md)). | No. Same as the web. |
 
 The table of roles is `core/roles.json`. A script prints it for TypeScript, C++ and Rust.
 
@@ -95,12 +95,49 @@ for (let k = 0; k < 180; k++) physics.step() // one step is 1/60 s
 console.log(physics.pose(ball)) // { position, rotation, exact }
 ```
 
-The facade handles `prop` and `debris` today. Jolt runs on the calling thread. Read
+The web facade handles `prop` and `debris` today. Jolt runs on the calling thread. Read
 [docs/web.md](docs/web.md) for the GPU debris, the fallback and the errors.
 
 ## Start in Rust
 
-A Rust crate is in progress in `rust/`.
+The crate `trillion3d-physics` is at the root of this repository, and its Rust code is in `rust/`.
+It is not published on crates.io yet. Use it by path or from git. It needs Rust 1.86 or newer,
+CMake 3.20 or newer, a C++17 compiler and the Jolt submodule. On x86-64, the CPU needs AVX2.
+
+```toml
+[dependencies]
+trillion3d-physics = { path = "../Trillion3D-Physics" }
+```
+
+Then add a body, step the world, and read its pose:
+
+```rust
+use trillion3d_physics::{Body, Config, Motion, Physics, STEP, Shape};
+
+fn main() -> Result<(), trillion3d_physics::Error> {
+    let mut physics = Physics::new(Config::default())?;
+    physics.add(Body {
+        shape: Shape::Box { half_extents: [10.0, 0.5, 10.0] },
+        motion: Motion::Static,
+        position: [0.0, -0.5, 0.0],
+        ..Body::default()
+    })?;
+    let ball = physics.add(Body {
+        shape: Shape::Sphere { radius: 0.3 },
+        position: [0.0, 3.0, 0.0],
+        ..Body::default()
+    })?;
+    for _ in 0..180 {
+        physics.step(STEP)?; // one step is 1/60 s
+    }
+    println!("{:?}", physics.pose(ball)); // Some(Pose { position, rotation, exact })
+    Ok(())
+}
+```
+
+The Rust facade handles `prop` and `debris` today. A program holds one world. The crate has no GPU
+driver: the host writes it. Read [docs/rust.md](docs/rust.md) for the requirements, the errors and
+the raw command words.
 
 ## Documentation
 
@@ -109,6 +146,7 @@ A Rust crate is in progress in `rust/`.
 | [docs/architecture.md](docs/architecture.md) | Roles, router, driver contract, Jolt modules. |
 | [docs/roles.md](docs/roles.md) | One section per role: driver, support, limits. |
 | [docs/web.md](docs/web.md) | The web package, step by step. |
+| [docs/rust.md](docs/rust.md) | The Rust crate, step by step. |
 | [docs/extending.md](docs/extending.md) | Add a role, a driver or a Jolt module. |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Rules for a change. |
 
@@ -197,6 +235,7 @@ for the web.
 | `drivers/jolt/` | Jolt behind the C API: world, commands, shapes, filters, contacts, modules |
 | `drivers/debris-gpu/` | debris stepped on the GPU: WGSL, record layout, static world         |
 | `web/`          | the npm package `trillion3d-physics` (TypeScript)                          |
+| `rust/`         | the Rust crate `trillion3d-physics`: its code, tests and example; its `Cargo.toml` is at the root |
 | `cook/`         | the native cook the engine's compiler links                                |
 | `bench/`        | the native bench, compared with the web module's; never shipped            |
 | `JoltPhysics/`  | Jolt Physics, the pinned submodule                                         |

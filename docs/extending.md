@@ -24,7 +24,15 @@ Rules for all three:
 4. Run `npm run check`. It fails when a printed file is stale.
 5. Make sure a driver in the list can serve the role. A role that no driver serves is refused.
 
-A role with `meets: static` cannot be a static body. `add` throws a `RangeError` for it.
+A role with `meets: static` cannot be a static body. `add` throws a `RangeError` for it. The Rust
+crate answers `Error::InvalidBody`.
+
+**In Rust:** `core/roles.rs` becomes the enum `Role` of the crate, and `Role::ALL` lists the new
+role. The role is still refused. `Jolt::serves` (`rust/src/jolt/mod.rs`) takes `Prop` and `Debris`
+only, and refuses every other role with `this crate has no page for the role ... yet`. A new role
+that Jolt runs needs a change in `Jolt::serves`, and in the command words that `Words::add`
+(`rust/src/jolt/words.rs`) writes. Raw command words reach the role meanwhile
+([rust.md](rust.md#raw-command-words)).
 
 ## Add a driver
 
@@ -112,6 +120,52 @@ What the world does with a driver:
 A driver that does not run on the CPU of the calling thread (a GPU driver) takes the device from
 its host. It never opens one.
 
+## Add a driver in Rust
+
+A Rust driver is a type that implements the trait `Driver` (`rust/src/driver.rs`). The trait needs
+`Any + Send`, so the type owns its data (`'static`).
+
+| Member | Needed | What it does |
+|---|---|---|
+| `name()` | yes | the name that `roles.json` uses, as `&'static str` |
+| `serves(&CheckedBody)` | yes | answers `Ok(())`, or the reason it refuses this body now, in words |
+| `add(id, &CheckedBody)`, `remove(id)` | yes | a body enters or leaves. After an `Err` from `add`, the driver holds nothing of the body. |
+| `step(seconds)` | yes | one fixed step |
+| `pose(id)` | yes | `Option<Pose>`: the place it can give now, and whether it is exact |
+| `state(id)` | yes | `Option<State>`: the last known state, which another driver goes on from |
+| `stopped()` | no | the reason the driver can hold its bodies no more. The default is `None`. |
+| `take_warnings()` | no | what it lost without stopping, which `take_notices` returns as `Notice::Warning` |
+| `add_static(id, &CheckedBody)`, `remove_static(id)` | no | the static bodies, told to every driver, for a driver whose own bodies meet them |
+| `set_velocity`, `impulse`, `teleport` | no | what a game does to a body. The default answers `its driver cannot do this`. |
+
+There is no `dispose()`. Dropping the driver frees what it holds.
+
+Steps:
+
+1. Add the driver name to the `drivers` list of a role in `core/roles.json`. Run `npm run generate`
+   in `web/`. It prints `core/roles.rs`.
+2. Write the type, and implement `Driver` for it. The example in [rust.md](rust.md#gpu-debris-the-crate-ships-the-data-the-host-writes-the-driver) holds the minimum.
+3. Give the driver to the world: `Physics::new(Config { drivers: vec![Box::new(driver)], ..Config::default() })`.
+
+What the code does with a driver:
+
+- **At `Physics::new`:** it refuses a name that is `jolt`, that is given twice, or that no role
+  prefers. The error is `Error::InvalidConfig`. It then adds Jolt after the host's drivers.
+- **At `add`:** it asks each driver of the role, in order. It calls `stopped()` first, then
+  `serves`. The first driver that answers `Ok` takes the body. When none does, the error is
+  `Error::UnservedRole` with each reason. A driver that the host did not give answers
+  `this host has no such driver`.
+- **At each `step`:** a driver whose `stopped()` gives a reason leaves. Its bodies are read with
+  `state(id)`, removed, and added to the next driver of their role. The host reads one
+  `Notice::Fallback` with the moved and the dropped ids.
+- **For acts:** the world refuses `set_velocity`, `impulse` and `teleport` on a role with
+  `meets: static`, and `set_velocity` and `impulse` on a static body. It then calls the driver.
+
+The crate has no built-in driver but Jolt. The folder `drivers/debris-gpu/` is the web's GPU driver.
+The crate ships its shader and its layouts ([rust.md](rust.md#gpu-debris-the-crate-ships-the-data-the-host-writes-the-driver)),
+and a host writes the Rust driver. The code does not let a driver be added without a role that
+prefers its name: there is no role table of your own, as the web `createWorld` allows.
+
 ## Add a Jolt module
 
 A module is a feature of the Jolt driver that a build can leave out. The ragdoll is the only module
@@ -143,5 +197,8 @@ Limits to know:
   (`drivers/jolt/world/layout.h`). A new opcode needs a change in the engine first.
 - The CI builds the module with `-DRAGDOLL=OFF` after it moves `drivers/jolt/ragdoll/` away. It then
   checks that `jolt_step` is exported and `jolt_ragdolls` is not. Add the same check for a new module.
+- The Rust crate maps the feature `ragdoll` to `-DRAGDOLL` (`rust/build.rs`). It does nothing for
+  another module: a new module needs its own feature in `Cargo.toml` and its own `define` in
+  `rust/build.rs`.
 - A change that is not meant to move the simulation must give the same web modules, byte for byte
   (AGENTS.md, rule 1).
