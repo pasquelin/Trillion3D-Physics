@@ -25,7 +25,7 @@ npm test             # unit tests, on the Jolt module in web/build
 - `npm run build` copies `joltPhysics.wasm`, `LICENSE` and `THIRD_PARTY_NOTICES.md` into `web/build/`.
 - `npm test` needs `web/build/joltPhysics.wasm`.
 - `npm run test:gpu` runs the GPU tests. They need a WebGPU device (the `webgpu` dev package).
-- The CI does not run these npm scripts today.
+- The CI runs `build`, `check` and `test`. It has no GPU, so it does not run `test:gpu`.
 
 ## Entry points
 
