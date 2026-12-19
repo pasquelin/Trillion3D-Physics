@@ -64,6 +64,9 @@ bodies came to rest. None ended under the floor.
 
 These debris meet the static world only, on both drivers. They do not meet each other.
 
+These numbers were taken before the changes of issue 2: the previous pose in each record, the two-level
+tree, the triangles of round shapes, the origin and the pause. The current version is not measured yet.
+
 The GPU proof (`npm run test:gpu`) passes from this repository on the same machine, in Node. No
 browser has loaded the package yet.
 

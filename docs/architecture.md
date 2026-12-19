@@ -56,7 +56,8 @@ is dropped. The page is told once, with the moved and the dropped ids.
 | `name` | yes | its identity |
 | `serves(body)` | yes | answers `true`, or the reason it refuses this body now (a shape it lacks, a full budget) |
 | `add(id, body)`, `remove(id)` | yes | a body enters or leaves |
-| `step(seconds)` | yes | one fixed step |
+| `step(seconds, encoder?)` | yes | one fixed step. A driver on a GPU records it in `encoder`, where the host gives one, and submits nothing. Any other driver leaves `encoder` alone. |
+| `submitted()` | no | told once the host submitted the encoder it gave `step`. A driver on a GPU maps its read-back only then. |
 | `pose(id)` | yes | the place and turn it can give now, and whether they are exact |
 | `state(id)` | yes | the last state known: place, turn, speeds, sleep. Another driver goes on from it. |
 | `dispose()` | yes | forgets its bodies and frees what it made; in native code the Jolt world stays until the program ends |
@@ -64,6 +65,8 @@ is dropped. The page is told once, with the moved and the dropped ids.
 | `addStatic(id, body)`, `removeStatic(id)` | no | the static bodies, told to a driver that does not simulate them and whose own bodies meet them |
 | `setVelocity`, `impulse`, `teleport` | no | what a game does to a body. A driver without the call cannot do it. |
 
+- The host that gives an encoder to `step` submits it, then calls `submitted()`. The world calls
+  `submitted()` on each driver that has it.
 - A driver imports the core, never another driver. The router is the only code that knows several.
 - What a driver cannot do it refuses at `add`, through `serves`. It never does it wrongly in silence.
 - The world refuses `setVelocity`, `impulse` and `teleport` on a body of a role that meets `static`,
@@ -76,7 +79,48 @@ is dropped. The page is told once, with the moved and the dropped ids.
 Debris meet the static world. They meet neither each other nor the game's bodies, on both drivers.
 `pose` gives the exact place once a body rests, and the start place while it flies, marked not exact.
 The host lends its GPU device. The library never opens one.
-The GPU driver has exact triangles for static boxes, meshes and height fields. A static sphere or capsule stops it, and all debris go to Jolt.
+
+### The static world on the GPU
+
+The GPU driver meets static bodies by triangles. A static body that debris do not stop on (a sensor,
+or a body of another channel) is never sent to it.
+
+| Static shape | Triangles |
+|---|---|
+| `box`, `mesh`, `heightField` | exact |
+| `hull` | the faces of its convex hull, exact |
+| `sphere`, `capsule`, `cylinder` | a mesh within `roundError(radius)` of the true surface |
+| `compound` | the triangles of each part, placed in the body's frame |
+
+- `roundError(radius)` is `min(max(0.005, radius / 1000), radius / 20)`, in metres.
+- The triangles stand at most that far off the true surface, in or out. For a radius of 1 m, that is 5 mm.
+- The 5 mm floor is the depth a body may sink in a contact. The bound is never over a twentieth of the
+  radius, and never under a thousandth of it.
+- The bound covers the triangles. This repository does not state a bound on the contact result.
+- A static shape with no triangles stops the driver: a hull of points that bound no volume, or a
+  compound that holds one. All debris then go to Jolt. The driver starts again when you remove that body.
+- A device with no room for the static world also stops the driver (`stopped()` gives the reason).
+
+The static world is a tree of two levels. Each node holds a box:
+
+- **The body's tree:** one for each static body, over its triangles. It counts its nodes and its
+  triangles from its own first, so it is written once, wherever it lies in the buffers.
+- **The world's tree:** one small tree over the static bodies.
+- A static body added or removed rewrites that body's tree and the small tree. No other body is sent again.
+- A tree is at most 31 edges deep. A walk holds 64 nodes at most: 32 of the world's tree, 32 of a body's.
+
+### The pause
+
+`setView` on the GPU driver gives an eye, a cone and a range. A debris body out of that view is
+paused: its state is `paused`, it keeps its place and its speed, and it costs the step one test. The
+rule is the one of the Jolt driver for decorative bodies. When no body in view moves, the driver
+records no step. [web.md](web.md#the-view) gives the call.
+
+### The records
+
+Each record holds the pose and the previous pose, for a host to draw between steps. Places in the
+records are relative to an origin that the host moves with `setOrigin`, so 32 bits stay precise
+far from the world's origin ([web.md](web.md#draw-debris-in-flight)).
 
 Excluded for patent reasons: augmented vertex block descent (AVBD), mass split by contact count, one
 rigid pipeline shared between CPU and GPU.
