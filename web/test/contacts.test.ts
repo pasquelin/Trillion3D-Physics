@@ -19,7 +19,13 @@ const kinds = (contacts: readonly Contact[]) => contacts.map(({ type, a, b }) =>
 test('a body that asks hears who it touches, how hard and where, and when it ends', async () => {
   const world = await open(),
     floor = ground(world),
-    ball = world.add({ shape: sphere(0.5), position: [1, 2, 0], mass: 2, contacts: true, restitution: 0 })
+    ball = world.add({
+      shape: sphere(0.5),
+      position: [1, 2, 0],
+      mass: 2,
+      contacts: true,
+      restitution: 0,
+    })
   world.add({ shape: sphere(0.5), position: [5, 2, 0] })
   const [enter, ...rest] = heard(world, 60)
   assert.ok(enter.type === 'enter')
@@ -96,7 +102,7 @@ test('bodies stop on the channels both stop, and report those they sense', async
   assert.deepEqual([met(crates[0], through), met(crates[1], sensing)], [false, true])
 })
 
-test('debris that ask for contacts go to Jolt, which tells them; the others tell none', async () => {
+test('debris that ask for contacts or a sweep go to Jolt; the others tell no contact', async () => {
   const gpu = fakeDevice(),
     told: Fallback[] = []
   const world = await open({
@@ -104,13 +110,32 @@ test('debris that ask for contacts go to Jolt, which tells them; the others tell
     onFallback: (fallback) => told.push(fallback),
   })
   const floor = world.add({
-    ...{ motion: 'static', shape: box(9, 1, 9), position: [0, -1, 0], contacts: true, restitution: 0 },
+    ...{
+      motion: 'static',
+      shape: box(9, 1, 9),
+      position: [0, -1, 0],
+      contacts: true,
+      restitution: 0,
+    },
   })
-  const piece = { role: 'debris', shape: sphere(0.2), position: [0, 0.5, 0], restitution: 0 } as const
+  const piece = {
+    role: 'debris',
+    shape: sphere(0.2),
+    position: [0, 0.5, 0],
+    restitution: 0,
+  } as const
   const silent = world.add(piece),
     telling = world.add({ ...piece, contacts: true })
-  assert.deepEqual([world.gpuDebris?.slotOf(silent), world.gpuDebris?.slotOf(telling)], [0, undefined])
-  assert.deepEqual(told.map(({ reason }) => reason), ['it tells no contact'])
+  assert.deepEqual(
+    [world.gpuDebris?.slotOf(silent), world.gpuDebris?.slotOf(telling)],
+    [0, undefined],
+  )
+  const swept = world.add({ ...piece, position: [5, 9, 0], continuous: true })
+  assert.equal(world.gpuDebris?.slotOf(swept), undefined)
+  assert.deepEqual(
+    told.map(({ reason }) => reason),
+    ['it tells no contact', 'it sweeps no body along its move'],
+  )
   assert.deepEqual(kinds(heard(world, 30)), [['enter', floor, telling]])
   // Without a GPU, the silent one is as silent.
   const alone = await open()

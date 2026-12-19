@@ -21,11 +21,15 @@ export type PhysicsOptions = Partial<JoltDriverOptions> & {
   onFallback?: (fallback: Fallback) => void
 }
 
-/** `debris` without what it cannot honour: it tells no contact, and knows no static body that debris
- *  pass through. */
-const withinFilters = (debris: DebrisDriver): Driver => ({
+/** `debris` refusing what it cannot honour: it tells no contact and sweeps no body. It is not told of
+ *  a static body that debris pass through. */
+const withinReach = (debris: DebrisDriver): Driver => ({
   ...debris,
-  serves: (body) => (body.contacts ? 'it tells no contact' : debris.serves(body)),
+  serves(body) {
+    if (body.contacts) return 'it tells no contact'
+    if (body.continuous) return 'it sweeps no body along its move'
+    return debris.serves(body)
+  },
   addStatic: (id, body) => void (stopsDebris(body) && debris.addStatic(id, body)),
 })
 
@@ -45,7 +49,7 @@ export async function createPhysics(options: PhysicsOptions = {}) {
       )
     : undefined
   if (!gpu) missing[DEBRIS_DRIVER] = 'the host gave no GPU device'
-  const drivers: Driver[] = debris ? [withinFilters(debris), jolt] : [jolt]
+  const drivers: Driver[] = debris ? [withinReach(debris), jolt] : [jolt]
   const world = createWorld({ drivers, missing, onFallback })
   return {
     ...world,
