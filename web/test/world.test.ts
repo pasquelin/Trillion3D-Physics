@@ -121,13 +121,26 @@ test('a body is checked before a driver sees it', () => {
   const refused = (more: Partial<BodyOptions<string>>, why: RegExp) =>
     assert.throws(() => world.add(ball(more)), why)
   refused({ position: [0, NaN, 0] }, /position is not 3 finite numbers/)
-  refused({ rotation: [0, 0, 0, 0] }, /quaternion of zeros/)
+  refused({ rotation: [0, 0, 0, 0] }, /rotation is all zeros/)
   refused({ shape: { type: 'sphere', radius: -1 } }, /radius is -1/)
   refused(
     { shape: { type: 'mesh', positions: [0, 0, 0], indices: [0, 1, 2] } },
     /no vertex of its 1/,
   )
-  refused({ role: 'debris', motion: 'static' }, /a debris body is static/)
+  refused({ shape: { type: 'hull', points: [0, 0, 0, 1, 0, 0] } }, /4 points or more/)
+  refused({ shape: { type: 'compound', parts: [] } }, /no part/)
+  const mesh = { type: 'mesh', positions: [0, 0, 0], indices: [0, 0, 0] } as never
+  refused({ shape: { type: 'compound', parts: [{ shape: mesh }] } }, /no "mesh" part/)
+  refused({ motion: 'floating' as never }, /no motion is called "floating"/)
+  for (const motion of ['static', 'kinematic'] as const) {
+    refused({ motion, linear: [1, 0, 0] }, new RegExp(`a ${motion} body takes no speed`))
+    refused({ role: 'debris', motion }, new RegExp(`a debris body is ${motion}`))
+  }
+  refused({ role: 'debris', sensor: true }, /takes no sensor and no filter/)
+  refused({ role: 'debris', filter: { channel: 20 } }, /takes no sensor and no filter/)
+  refused({ filter: { channel: 64 } }, /64 is no channel/)
+  refused({ filter: { channel: 20, stops: [-1] } }, /-1 is no channel/)
+  refused({ filter: { channel: 0 } }, /channel 0 is the static bodies'/)
 })
 
 test('the encoder of the host reaches every driver, and its submit is told to those that wait for it', () => {

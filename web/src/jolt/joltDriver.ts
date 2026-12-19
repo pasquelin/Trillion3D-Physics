@@ -3,9 +3,13 @@
 import type { Body } from '../body.ts'
 import type { Driver, Pose } from '../driver.ts'
 import { GRAVITY, PENETRATION_SLOP, RESTITUTION_THRESHOLD, STEP } from '../settings.ts'
+import { numbers, unit } from '../check.ts'
 import { CommandWriter } from './commands.ts'
+import { readContacts, type Contact } from './contacts.ts'
+import { createJoints } from './joints.ts'
 import { ASLEEP_BIT, BODY_INDEX, GENERATION_SHIFT, GENERATIONS, POSE_WORDS } from './layout.ts'
-import { DEFAULT_BUDGET, openJolt, type JoltBudget } from './module.ts'
+import { DEFAULT_BUDGET, EVENTS, openJolt, type JoltBudget } from './module.ts'
+import { createQueries } from './queries.ts'
 
 export const JOLT_DRIVER = 'jolt'
 
@@ -13,6 +17,8 @@ export const JOLT_DRIVER = 'jolt'
 const SERVED = new Set(['prop', 'debris'])
 /** Numbers of a body's state: its record without the first word. */
 const STATE = POSE_WORDS - 1
+/** The shapes Jolt builds from a game's own points, and may refuse. */
+const BUILT = new Set(['hull', 'mesh', 'heightField'])
 
 export type JoltDriverOptions = Partial<JoltBudget> & {
   /** The bytes of `joltPhysics.wasm`. */
@@ -33,7 +39,11 @@ export async function createJoltDriver(options: JoltDriverOptions) {
     penetrationSlop: PENETRATION_SLOP,
   })
   const commands = new CommandWriter(),
-    slots = new Map<number, number>(),
+    held = new Map<number, { slot: number; body: Body }>(),
+    /** Where the next step takes the kinematic bodies sent somewhere. */
+    sent = new Map<number, { position: number[]; rotation: number[] }>(),
+    /** The bodies removed whose last contacts Jolt has not told, by their engine ids. */
+    left = new Map<number, number>(),
     /** Each slot's engine id, its body's id, its last state and whether it sleeps. */
     engines = new Uint32Array(budget.bodies),
     owners = new Float64Array(budget.bodies),
@@ -41,12 +51,40 @@ export async function createJoltDriver(options: JoltDriverOptions) {
     asleep = new Uint8Array(budget.bodies),
     free: number[] = [],
     warned = new Set<string>()
-  let used = 0
+  let used = 0,
+    /** The contacts of the last step, and those told since. */
+    contacts: Contact[] = [],
+    newer: Contact[] = []
   commands.gravity(gravity)
 
-  const slotOf = (id: number) => {
-    const slot = slots.get(id)
-    if (slot === undefined) throw new RangeError(`Jolt holds no body of id ${id}`)
+  const entryOf = (id: number) => {
+    const entry = held.get(id)
+    if (!entry) throw new RangeError(`Jolt holds no body of id ${id}`)
+    return entry
+  }
+  const slotOf = (id: number) => entryOf(id).slot
+  /** The body of an engine id; none for one that raw words added. */
+  const bodyOf = (engine: number) => {
+    const slot = engine & BODY_INDEX
+    return engines[slot] === engine && held.has(owners[slot]) ? owners[slot] : undefined
+  }
+  /** Whether the contacts of `body` are told. Debris are heard of only where they ask: a game then
+   *  hears the same from the GPU, which tells none. */
+  const tells = (body: Body) => body.meets !== 'static' || body.contacts
+  const toldBody = (engine: number) => {
+    const id = bodyOf(engine)
+    return id === undefined ? left.get(engine) : tells(entryOf(id).body) ? id : undefined
+  }
+  /** A prop, for what debris take on no driver. */
+  function propOf(id: number) {
+    const entry = held.get(id)
+    if (!entry || entry.body.meets === 'static') throw new RangeError(`no prop has the id ${id}`)
+    return { engine: engines[entry.slot], body: entry.body, state: driver.state(id) }
+  }
+  /** The slot of a dynamic body, refused to `act` otherwise. */
+  function dynamicSlot(act: string, id: number) {
+    const { slot, body } = entryOf(id)
+    if (body.motion !== 'dynamic') throw new Error(`${act}: a ${body.motion} body takes no speed`)
     return slot
   }
   const warn = (message: string) => {
@@ -55,12 +93,16 @@ export async function createJoltDriver(options: JoltDriverOptions) {
     onWarning?.(message)
   }
   function release(id: number) {
-    const slot = slotOf(id)
-    slots.delete(id)
+    const { slot, body } = entryOf(id)
+    held.delete(id)
+    sent.delete(id)
+    joints.forget(id)
+    if (tells(body)) left.set(engines[slot], id)
     free.push(slot)
     commands.remove(slot)
   }
-  /** Runs the commands, then a step of `seconds`, or none for 0, and takes in what it wrote. */
+  /** Runs the commands, then a step of `seconds`, or none for 0, and takes in what it wrote;
+   *  answers the bodies whose shape Jolt refused. */
   function run(seconds: number) {
     const words = module.step(commands.take(), seconds),
       floats = new Float32Array(words.buffer, words.byteOffset, words.length)
@@ -68,20 +110,24 @@ export async function createJoltDriver(options: JoltDriverOptions) {
       const engine = (words[at] & ~ASLEEP_BIT) >>> 0,
         slot = engine & BODY_INDEX
       // A body the game wrote in raw words is none of these.
-      if (engines[slot] !== engine) continue
+      if (bodyOf(engine) === undefined) continue
       states.set(floats.subarray(at + 1, at + POSE_WORDS), STATE * slot)
       asleep[slot] = words[at] >>> 31
     }
+    newer.push(...readContacts(module.events(), toldBody))
+    if (!module.owedLeaves()) left.clear()
+    if (module.droppedEvents()) warn(`Jolt lost contacts: a step tells ${EVENTS} at most`)
     for (const budgetName of module.overflow())
       warn(`Jolt missed contacts: the budget "${budgetName}" is too small`)
-    for (const engine of module.diverged())
-      if (engines[engine & BODY_INDEX] === engine)
-        warn(`Jolt lost the body ${owners[engine & BODY_INDEX]}: its place is no finite number`)
-    return module
-      .refused()
-      .filter((engine) => engines[engine & BODY_INDEX] === engine)
-      .map((engine) => owners[engine & BODY_INDEX])
+    for (const id of module.diverged().map(bodyOf))
+      if (id !== undefined) warn(`Jolt lost the body ${id}: its place is no finite number`)
+    return module.refused().map(bodyOf)
   }
+  const joints = createJoints(commands, propOf)
+  const queries = createQueries({
+    ...{ module, bodyOf, engineOf: (id: number) => propOf(id).engine },
+    flush: () => void (commands.length && run(0)),
+  })
 
   const driver = {
     name: JOLT_DRIVER,
@@ -95,9 +141,10 @@ export async function createJoltDriver(options: JoltDriverOptions) {
       if (!SERVED.has(body.role))
         return `the web package has no page for the role "${body.role}" yet, only raw command words`
       const { type } = body.shape
-      if (body.motion === 'dynamic' && (type === 'mesh' || type === 'heightField'))
-        return `a "${type}" is static, never dynamic`
-      if (slots.size === budget.bodies) return `its ${budget.bodies} places are taken`
+      if (type === 'mesh' && body.motion === 'dynamic') return 'a "mesh" is never dynamic'
+      if (type === 'heightField' && body.motion !== 'static')
+        return 'a "heightField" is static alone'
+      if (held.size === budget.bodies) return `its ${budget.bodies} places are taken`
       return true
     },
     add(id: number, body: Body) {
@@ -108,20 +155,30 @@ export async function createJoltDriver(options: JoltDriverOptions) {
       asleep[slot] = Number(body.asleep || body.motion === 'static')
       states.set(body.position, STATE * slot)
       states.set(body.rotation, STATE * slot + 3)
-      slots.set(id, slot)
+      held.set(id, { slot, body })
       commands.add(engines[slot], body)
       if (body.motion === 'dynamic' && !body.asleep)
         driver.setVelocity(id, body.linear, body.angular)
-      // Jolt builds a mesh here, and may refuse it: at once, so that its `add` is what fails.
-      if (body.shape.type !== 'mesh' && body.shape.type !== 'heightField') return
+      // At once, so that the `add` of a shape Jolt refuses is what fails.
+      if (!BUILT.has(body.shape.type)) return
       if (!run(0).includes(id)) return
       release(id)
-      throw new RangeError(`Jolt refused the ${body.shape.type}: it has no triangle of any area`)
+      const lack = body.shape.type === 'hull' ? 'volume' : 'triangle of any area'
+      throw new RangeError(`Jolt refused the ${body.shape.type}: it has no ${lack}`)
     },
     remove: release,
     step(seconds: number) {
-      const refused = run(seconds)
-      for (const id of refused) warn(`Jolt refused the shape of the body ${id}`)
+      for (const [id, { position, rotation }] of sent)
+        commands.moveKinematic(slotOf(id), position, rotation)
+      run(seconds)
+      // Jolt writes no place for a kinematic body: it is where it was sent.
+      for (const [id, { position, rotation }] of sent) {
+        states.set(position, STATE * slotOf(id))
+        states.set(rotation, STATE * slotOf(id) + 3)
+      }
+      sent.clear()
+      contacts = newer
+      newer = []
     },
     pose(id: number): Pose {
       const at = STATE * slotOf(id)
@@ -141,25 +198,48 @@ export async function createJoltDriver(options: JoltDriverOptions) {
       }
     },
     setVelocity(id: number, linear: ArrayLike<number>, angular?: ArrayLike<number>) {
-      const slot = slotOf(id)
-      commands.velocity(slot, linear)
-      states.set(linear, STATE * slot + 7)
-      if (!angular) return
-      commands.angularVelocity(slot, angular)
-      states.set(angular, STATE * slot + 10)
+      const slot = dynamicSlot('setVelocity', id),
+        speed = numbers('linear', linear, 3),
+        spin = angular && numbers('angular', angular, 3)
+      commands.velocity(slot, speed)
+      states.set(speed, STATE * slot + 7)
+      if (!spin) return
+      commands.angularVelocity(slot, spin)
+      states.set(spin, STATE * slot + 10)
     },
     impulse(id: number, impulse: ArrayLike<number>, point?: ArrayLike<number>) {
-      if (point) commands.impulseAt(slotOf(id), impulse, point)
-      else commands.impulse(slotOf(id), impulse)
+      const slot = dynamicSlot('impulse', id),
+        push = numbers('impulse', impulse, 3)
+      if (point) commands.impulseAt(slot, push, numbers('point', point, 3))
+      else commands.impulse(slot, push)
     },
     teleport(id: number, position: ArrayLike<number>, rotation: ArrayLike<number>) {
-      const slot = slotOf(id)
-      commands.teleport(slot, position, rotation)
-      states.set(position, STATE * slot)
-      states.set(rotation, STATE * slot + 3)
+      const slot = slotOf(id),
+        place = numbers('position', position, 3),
+        turn = unit('rotation', rotation, 4)
+      sent.delete(id)
+      commands.teleport(slot, place, turn)
+      states.set(place, STATE * slot)
+      states.set(turn, STATE * slot + 3)
     },
+    /** Sends a kinematic body to a place, which it reaches as the next step ends, pushing what is in
+     *  its way; no `rotation` keeps its turn. It then stays there. */
+    moveTo(id: number, position: ArrayLike<number>, rotation?: ArrayLike<number>) {
+      const { body, state } = propOf(id)
+      if (body.motion !== 'kinematic')
+        throw new Error(`moveTo: a ${body.motion} body is not kinematic`)
+      sent.set(id, {
+        position: numbers('position', position, 3),
+        rotation: unit('rotation', rotation ?? state.rotation, 4),
+      })
+    },
+    /** The bodies that began or ceased to touch in the last step, where one of the two asked for its
+     *  contacts. One that falls asleep leaves what it touches, and enters again as it wakes. */
+    contacts: (): readonly Contact[] => contacts,
+    ...queries,
+    ...{ addJoint: joints.addJoint, removeJoint: joints.removeJoint, setMotor: joints.setMotor },
     /** The module's memory goes with the last reference to the driver. */
-    dispose: () => slots.clear(),
+    dispose: () => held.clear(),
   }
   return driver satisfies Driver
 }

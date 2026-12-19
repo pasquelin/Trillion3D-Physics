@@ -1,55 +1,22 @@
-import type { Body, Shape } from '../body.ts'
+import type { Body } from '../body.ts'
+import { CHANNEL, channelMask } from '../filter.ts'
 import {
   ADD_WORDS,
   BUILT_IN_FILTER,
+  FILTER_BIT,
   FLAG,
-  HEIGHT_FIELD_HOLE,
+  MAX_FILTERS,
   MOTION,
   OP,
   REMOVE_WAKES,
-  SHAPE,
 } from './layout.ts'
+import { shapeWords } from './shapeWords.ts'
 
-/** A shape as ADD carries it: its kind, its three sizes, then its vertices and its data words. */
-type ShapeWords = {
-  kind: number
-  size: ArrayLike<number>
-  vertices?: ArrayLike<number>
-  data?: ArrayLike<number>
-}
+/** A mask of 64 channels as the module reads it: its low word, then its high one. */
+export const maskWords = (mask: bigint) => [Number(mask & 0xffffffffn), Number(mask >> 32n)]
 
-/** A height field's data words: its counts, one material of the body's own matter, its heights, then
- *  its quads' material ranks. */
-function fieldWords({ samples, scale, heights, holes }: Extract<Shape, { type: 'heightField' }>) {
-  const data = new Uint32Array(4 + samples ** 2 + (samples - 1) ** 2),
-    floats = new Float32Array(data.buffer)
-  data.set([samples, 1])
-  floats.set([NaN, NaN], 2)
-  floats.set(heights, 4)
-  holes &&
-    data.set(
-      Array.from(holes, (hole) => (hole ? HEIGHT_FIELD_HOLE : 0)),
-      4 + samples ** 2,
-    )
-  return { kind: SHAPE.heightField, size: scale, data }
-}
-
-function shapeWords(shape: Shape): ShapeWords {
-  switch (shape.type) {
-    case 'box':
-      return { kind: SHAPE.box, size: shape.halfExtents }
-    case 'sphere':
-      return { kind: SHAPE.sphere, size: [shape.radius, 0, 0] }
-    case 'capsule':
-      return { kind: SHAPE.capsule, size: [shape.halfHeight, shape.radius, 0] }
-    case 'mesh': {
-      const { positions: vertices, indices: data } = shape
-      return { kind: SHAPE.triangles, size: [0, 0, 0], vertices, data }
-    }
-    case 'heightField':
-      return fieldWords(shape)
-  }
-}
+/** The ids the module gives the filters it defines itself: the first free one comes after. */
+const FIRST_FILTER = Object.keys(BUILT_IN_FILTER).length
 
 /** A growable buffer of command words: a step's are written here, then run by the module at once. */
 export class CommandWriter {
@@ -57,6 +24,8 @@ export class CommandWriter {
   private floats = new Float32Array(this.words.buffer)
   /** Words written since the last `take`. */
   length = 0
+  /** The id of each filter defined, by its words: the module never forgets one. */
+  private filters = new Map<string, number>()
 
   private reserve(count: number) {
     const needed = this.length + count
@@ -79,20 +48,39 @@ export class CommandWriter {
     new Uint8Array(this.words.buffer).set(bytes, 4 * this.length)
     this.length += padded
   }
+  /** The id of the filter of `body`, defined by the first body that has it. */
+  private filterOf({ motion, meets, filter }: Body) {
+    const debris = meets === 'static'
+    // Debris stop on the static bodies alone, and no query meets them: the GPU's answer none.
+    const stops = debris ? channelMask([CHANNEL.static]) : filter.stops
+    const switches =
+      FILTER_BIT.physics |
+      (debris ? 0 : FILTER_BIT.query) |
+      (motion === 'static' ? FILTER_BIT.still : 0)
+    const words = [filter.channel, switches, ...maskWords(stops), ...maskWords(filter.senses)],
+      key = words.join()
+    const known = this.filters.get(key)
+    if (known !== undefined) return known
+    const id = FIRST_FILTER + this.filters.size
+    if (id >= MAX_FILTERS) throw new RangeError(`over ${MAX_FILTERS} different filters`)
+    this.filters.set(key, id)
+    this.put([OP.filter, id, ...words])
+    return id
+  }
   /** Creates `body` under the engine id `id`. */
   add(id: number, body: Body) {
     const { kind, size, vertices = [], data = [] } = shapeWords(body.shape),
-      still = body.motion === 'static',
-      debris = body.meets === 'static'
-    const filter = still ? 'static' : debris ? 'decorative' : 'moving'
+      filter = this.filterOf(body)
     const flags =
-      (debris ? FLAG.decorative : 0) |
+      (body.meets === 'static' ? FLAG.decorative : 0) |
+      (body.sensor ? FLAG.sensor : 0) |
+      (body.contacts ? FLAG.events : 0) |
       (body.continuous ? FLAG.ccd : 0) |
       (body.asleep ? FLAG.asleep : 0)
     this.reserve(ADD_WORDS + vertices.length + data.length)
     const at = this.length,
       { words: w, floats: f } = this
-    w.set([OP.add, id, MOTION[body.motion], BUILT_IN_FILTER[filter], kind, flags], at)
+    w.set([OP.add, id, MOTION[body.motion], filter, kind, flags], at)
     f.set(body.position, at + 6)
     f.set(body.rotation, at + 9)
     f.set(size, at + 13)
@@ -111,6 +99,10 @@ export class CommandWriter {
   }
   teleport(slot: number, position: ArrayLike<number>, rotation: ArrayLike<number>) {
     this.put([OP.teleport, slot], [...Array.from(position), ...Array.from(rotation)])
+  }
+  /** Sends a kinematic body to a place, which it reaches as the next step ends. */
+  moveKinematic(slot: number, position: ArrayLike<number>, rotation: ArrayLike<number>) {
+    this.put([OP.moveKinematic, slot], [...Array.from(position), ...Array.from(rotation)])
   }
   velocity(slot: number, linear: ArrayLike<number>) {
     this.put([OP.velocity, slot], linear)

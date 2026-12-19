@@ -1,4 +1,14 @@
-import { EVENT_WORDS, LAYOUT_DIGEST, MODULE_ERROR, POSE_WORDS } from './layout.ts'
+import {
+  CAST_WORDS,
+  EVENT_WORDS,
+  HIT_WORDS,
+  LAYOUT_DIGEST,
+  MODULE_ERROR,
+  NO_INDEX,
+  OVERLAP_HIT_WORDS,
+  OVERLAP_WORDS,
+  POSE_WORDS,
+} from './layout.ts'
 
 /** The module's flat C API, as far as this package calls it: `exports` holds the rest. */
 interface JoltExports {
@@ -23,6 +33,14 @@ interface JoltExports {
   jolt_layout_digest?(): number
   jolt_penetration_slop(slop: number): number
   jolt_fixed_step(step: number): number
+  jolt_event_count(): number
+  jolt_dropped_events(): number
+  jolt_owed_leaves(): number
+  jolt_cast_buffer(count: number): number
+  jolt_cast(count: number): number
+  jolt_overlap_buffer(): number
+  jolt_overlap(): number
+  jolt_overlap_hits(): number
 }
 
 /** What one world may take. */
@@ -43,9 +61,10 @@ export const DEFAULT_BUDGET: Readonly<JoltBudget> = {
 const PAGE = 65536
 /** Pages the module declares as its initial memory. */
 const INITIAL_PAGES = 512
-/** Bytes of the module's scratch memory in a step, and its contact events, unread here. */
-const TEMP_BYTES = 16 << 20,
-  EVENTS = 4096
+/** Bytes of the module's scratch memory in a step. */
+const TEMP_BYTES = 16 << 20
+/** The most contact events of one step. */
+export const EVENTS = 4096
 /** The budget each bit of `jolt_update_error` names. */
 const UPDATE_ERRORS = ['bodyPairs and contactConstraints', 'bodyPairs', 'contactConstraints']
 
@@ -97,7 +116,7 @@ export async function openJolt(
     commands = buffer(0, commandWords),
     stepSeconds = step
   const poses = buffer(1, bodies * POSE_WORDS)
-  buffer(2, EVENTS * EVENT_WORDS)
+  const events = buffer(2, EVENTS * EVENT_WORDS)
   jolt.jolt_penetration_slop(settings.penetrationSlop)
   return {
     /** The module's whole C API and its memory, for what this package has no page for. */
@@ -124,6 +143,26 @@ export async function openJolt(
     refused: () => listed(jolt.jolt_refused_count(), jolt.jolt_refused),
     /** Those it left at no finite place: taken out of the world. */
     diverged: () => listed(jolt.jolt_diverged_count(), jolt.jolt_diverged),
+    /** The contact events of the last step, valid until the next call. */
+    events: () => new Uint32Array(memory.buffer, events, jolt.jolt_event_count() * EVENT_WORDS),
+    /** The enters the last step had no room for. */
+    droppedEvents: () => jolt.jolt_dropped_events(),
+    /** The leaves the last step had no room for: the next writes them. */
+    owedLeaves: () => jolt.jolt_owed_leaves(),
+    /** The first body a ray or a swept shape meets, as a hit's words; none when it meets none. */
+    cast(query: Uint32Array) {
+      const at = jolt.jolt_cast_buffer(1)
+      new Uint32Array(memory.buffer, at, CAST_WORDS).set(query)
+      const hit = new Uint32Array(memory.buffer, jolt.jolt_cast(1), HIT_WORDS).slice()
+      return hit[0] === NO_INDEX ? undefined : hit
+    },
+    /** The engine ids of the bodies a shape overlaps. */
+    overlap(query: Uint32Array) {
+      new Uint32Array(memory.buffer, jolt.jolt_overlap_buffer(), OVERLAP_WORDS).set(query)
+      const count = jolt.jolt_overlap(),
+        hits = new Uint32Array(memory.buffer, jolt.jolt_overlap_hits(), count * OVERLAP_HIT_WORDS)
+      return Array.from({ length: count }, (_, k) => hits[k * OVERLAP_HIT_WORDS])
+    },
     /** The budgets the last step's collision ran out of. */
     overflow() {
       const bits = jolt.jolt_update_error()
