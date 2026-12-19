@@ -8,7 +8,7 @@ WebAssembly module, and debris on the host's GPU when the host gives a device.
 - The package is not published on npm. Build it from a clone.
 - The facade handles the roles `prop` and `debris`. Other roles are refused ([roles.md](roles.md)).
 - Jolt runs on the calling thread. The package does not start a worker.
-- No browser has loaded the package yet. No GPU proof has run from this repository yet.
+- No browser has loaded the package yet. The GPU proof passes from this repository, in Node on an Apple M2 Max.
 
 ## Build
 
