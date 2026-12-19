@@ -50,6 +50,8 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     steps = 0,
     worldChanged = true,
     stepOf = { dt: 0, count: 0 },
+    /** A step is in an encoder of the host's, not submitted as far as it said. */
+    recorded = false,
     disposed = false,
     failed: string | undefined,
     /** Why the device or the tree takes no static world such as this one. */
@@ -81,9 +83,9 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     unfit = undefined
   }
   /** Sends the static world again where it changed; one the device or the tree refuses stops the
-   *  driver. */
+   *  driver. A step recorded and not submitted still reads the last one: the new one waits for it. */
   function sendWorld() {
-    if (!worldChanged) return
+    if (!worldChanged || recorded) return
     worldChanged = false
     try {
       gpu.setWorld(staticWorldWords([...statics.values()]))
@@ -140,8 +142,15 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
         gpu.wake(one.slot)
       }
     },
-    step(seconds: number) {
+    /**
+     * One fixed step. Alone, it is submitted at once. With `encoder`, it is recorded there, in a pass
+     * of its own: the host submits that encoder, then calls `submitted`. Several steps may be recorded
+     * before one submit, all of `seconds`. A body added or removed between them is so for them all.
+     */
+    step(seconds: number, encoder?: GPUCommandEncoder) {
       if (!flying || stopped()) return
+      if (recorded && (!encoder || seconds !== stepOf.dt))
+        throw new Error('a recorded step is not submitted: submit it, then call submitted()')
       sendWorld()
       if (unfit) return
       if (stepOf.dt !== seconds || stepOf.count !== used) {
@@ -149,14 +158,22 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
         const bounceFrom = RESTITUTION_THRESHOLD * seconds
         gpu.setStep({ gravity, dt: seconds, bounceFrom, slop: PENETRATION_SLOP }, used)
       }
-      const encoder = device.createCommandEncoder({ label: 'Trillion3D debris' }),
-        pass = encoder.beginComputePass({ label: 'Trillion3D debris' })
+      const label = 'Trillion3D debris',
+        into = encoder ?? device.createCommandEncoder({ label }),
+        pass = into.beginComputePass({ label })
       gpu.encode(pass)
       pass.end()
-      const reads = ++steps % READ_EVERY === 0
-      if (reads) reader.copy(encoder, used)
-      device.queue.submit([encoder.finish()])
-      if (reads) reader.read()
+      if (++steps % READ_EVERY === 0) reader.copy(into, used)
+      recorded = true
+      if (encoder) return
+      device.queue.submit([into.finish()])
+      driver.submitted()
+    },
+    /** Told by the host once it submitted every encoder it gave `step`: the read-back recorded there
+     *  is mapped from now on, never before. */
+    submitted() {
+      recorded = false
+      reader.read()
     },
     pose(id: number): Pose {
       const { slot, body, rests } = heldOf(id)

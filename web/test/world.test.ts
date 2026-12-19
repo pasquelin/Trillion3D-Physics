@@ -129,3 +129,17 @@ test('a body is checked before a driver sees it', () => {
   )
   refused({ role: 'debris', motion: 'static' }, /a debris body is static/)
 })
+
+test('the encoder of the host reaches every driver, and its submit is told to those that wait for it', () => {
+  const given: unknown[] = []
+  const gpu = {
+    ...fakeDriver('debris-gpu'),
+    step: (_: number, encoder?: GPUCommandEncoder) => void given.push(encoder),
+    submitted: () => void given.push('submitted'),
+  }
+  const world = createWorld({ drivers: [gpu, fakeDriver('jolt')] }),
+    encoder = {} as GPUCommandEncoder
+  world.step(1 / 60, encoder)
+  world.submitted()
+  assert.deepEqual(given, [encoder, 'submitted'])
+})

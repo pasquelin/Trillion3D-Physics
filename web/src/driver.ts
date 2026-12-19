@@ -16,8 +16,11 @@ export interface Driver {
   serves(body: Body): true | string
   add(id: number, body: Body): void
   remove(id: number): void
-  /** One fixed step. */
-  step(seconds: number): void
+  /** One fixed step. A driver on a GPU records it in `encoder` where the host gives one, and submits
+   *  nothing: the host submits it, then calls `submitted`. Any other driver leaves `encoder` alone. */
+  step(seconds: number, encoder?: GPUCommandEncoder): void
+  /** Told once the host submitted the encoder it gave `step`: only then may a read-back be mapped. */
+  submitted?(): void
   pose(id: number): Pose
   /** The last state known of a body: what another driver goes on from. */
   state(id: number): BodyState

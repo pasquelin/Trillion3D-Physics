@@ -99,3 +99,36 @@ test('a static shape it cannot meet stops it for as long as that shape is there'
   driver.removeStatic(9)
   assert.equal(driver.stopped(), undefined)
 })
+
+test('steps recorded in the encoder of the host wait for its submit, and read back only after it', async () => {
+  const { driver, gpu } = await opened()
+  driver.addStatic(9, floor)
+  driver.add(1, ball())
+  const { queue } = gpu.device
+  for (let frame = 0; frame < 5; frame++) {
+    const encoder = gpu.device.createCommandEncoder()
+    for (let k = 0; k < 5; k++) driver.step(STEP, encoder)
+    assert.deepEqual([gpu.counts.dispatches, gpu.counts.reads], [5 * frame, frame < 3 ? 0 : 1])
+    assert.throws(() => driver.step(STEP), /not submitted/)
+    assert.throws(() => driver.step(2 * STEP, encoder), /not submitted/)
+    queue.submit([encoder.finish()])
+    driver.submitted()
+  }
+  await gpu.land()
+  const { position } = driver.state(1)
+  // Fifteen steps of a fall: the sum of the speeds each gave.
+  assert.ok(Math.abs(position[1] - (1 - 9.8 * STEP * STEP * 120)) < 0.005, `${position}`)
+})
+
+test('a static body added between two recorded steps is met from the first step after their submit', async () => {
+  const { driver, gpu } = await opened()
+  driver.addStatic(9, floor)
+  driver.add(1, ball())
+  const { writes } = (driver.step(STEP, gpu.device.createCommandEncoder()), { ...gpu.counts })
+  driver.addStatic(8, floor)
+  driver.step(STEP, gpu.device.createCommandEncoder())
+  assert.equal(gpu.counts.writes, writes)
+  driver.submitted()
+  driver.step(STEP, gpu.device.createCommandEncoder())
+  assert.ok(gpu.counts.writes > writes)
+})
