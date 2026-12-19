@@ -4,7 +4,7 @@
 import { stepOver } from './debrisRun.fixture.ts'
 
 type Memory = { size: number; bytes: ArrayBuffer; mapState: string }
-type Bound = { resource: { buffer: Memory } }[]
+type Bound = { binding: number; resource: { buffer: Memory } }[]
 
 export function fakeDevice() {
   Object.assign(globalThis, {
@@ -36,15 +36,21 @@ export function fakeDevice() {
     }
     return buffer
   }
-  function dispatch(entries: Bound) {
-    counts.dispatches++
-    const [step, nodes, triangles, bodies, worldNodes, staticBodies] = entries.map(
-      ({ resource }) => resource.buffer.bytes,
-    )
-    const world = { nodes, triangles, worldNodes, bodies: staticBodies }
-    const records = new Float32Array(bodies),
-      run = stepOver(world, records, new Float32Array(step))
-    run.step(1)
+  const NONE = new ArrayBuffer(0)
+  function dispatch(entryPoint: string, entries: Bound) {
+    const bytes = (binding: number) =>
+      entries.find((one) => one.binding === binding)?.resource.buffer.bytes ?? NONE
+    const world = {
+      ...{ nodes: bytes(1), triangles: bytes(2) },
+      ...{ worldNodes: bytes(4), bodies: bytes(5) },
+    }
+    const records = new Float32Array(bytes(3)),
+      run = stepOver(world, records, new Float32Array(bytes(0)))
+    if (entryPoint === 'shiftDebris') run.shift()
+    else {
+      counts.dispatches++
+      run.step(1)
+    }
     records.set(run.records())
   }
   const device = {
@@ -54,17 +60,20 @@ export function fakeDevice() {
     },
     lost,
     createShaderModule: () => ({}),
-    createComputePipelineAsync: async () => ({ getBindGroupLayout: () => ({}) }),
+    createComputePipelineAsync: async ({ compute }: GPUComputePipelineDescriptor) => ({
+      ...{ getBindGroupLayout: () => ({}), entryPoint: compute.entryPoint! },
+    }),
     createBindGroup: ({ entries }: { entries: Bound }) => entries,
     createBuffer: makeBuffer,
     createCommandEncoder() {
       const work: (() => void)[] = []
-      let bound: Bound
+      let bound: Bound, entryPoint: string
       return {
         beginComputePass: () => ({
-          setPipeline() {},
+          setPipeline: (pipeline: { entryPoint: string }) =>
+            void (entryPoint = pipeline.entryPoint),
           setBindGroup: (_: number, entries: Bound) => (bound = entries),
-          dispatchWorkgroups: () => work.push(() => dispatch(bound)),
+          dispatchWorkgroups: () => work.push(() => dispatch(entryPoint, bound)),
           end() {},
         }),
         copyBufferToBuffer(from: Memory, at: number, to: Memory, into: number, length: number) {

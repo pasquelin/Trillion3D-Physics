@@ -80,7 +80,7 @@ test('every static body is in one leaf of the world, its box inside those above 
     ...{ centre: [(k % 7) * 3, 0, 10 ** (k / 10)], half: [1, 2, 3] },
     ...{ firstNode: 10 * k, firstTriangle: 12 * k },
   }))
-  const { nodes, bodies } = worldTree(placed),
+  const { nodes, bodies } = worldTree(placed, [0, 0, 0]),
     words = new Uint32Array(bodies)
   const seen = leavesOf(nodes).map(({ item, boxes }) => {
     const body = placed[words[STATIC_BODY_WORDS * item + 3] / 10]

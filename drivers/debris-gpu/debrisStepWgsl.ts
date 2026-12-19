@@ -151,9 +151,18 @@ fn stepBody(index:u32){
 
 @compute @workgroup_size(${DEBRIS_GROUP}) fn stepDebris(@builtin(global_invocation_id) id:vec3u){
  if(id.x<u32(step.count)){stepBody(id.x);}
+}
+
+// The origin moved by \`step.shift\`: the places each body holds are from the new one.
+@compute @workgroup_size(${DEBRIS_GROUP}) fn shiftDebris(@builtin(global_invocation_id) id:vec3u){
+ if(id.x>=u32(step.count)){return;}
+ let by=vec4f(step.shift,0.0);
+ bodies[id.x].position-=by;
+ bodies[id.x].at-=by;
+ bodies[id.x].previousPosition-=by;
 }`
 
-/** The whole program, its entry point `stepDebris`: what each part names is declared before it. */
+/** The whole program, its entry points `stepDebris` and `shiftDebris`: what each part names is declared before it. */
 export const DEBRIS_STEP_PROGRAM = [
   DEBRIS_STEP_WGSL,
   DEBRIS_BODY_WGSL,

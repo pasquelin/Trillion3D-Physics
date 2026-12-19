@@ -24,6 +24,9 @@ pub const DRIVER: &str = "debris-gpu";
 /// The compute shader, printed from `drivers/debris-gpu/debrisStepWgsl.ts`.
 pub const WGSL: &str = include_str!("../../drivers/debris-gpu/debrisStep.wgsl");
 pub const ENTRY_POINT: &str = "stepDebris";
+/// Takes [`DebrisStep::shift`] from the place of each record, once the host moved the origin they are
+/// measured from. It reads the bindings 0 and 3 alone.
+pub const SHIFT_ENTRY_POINT: &str = "shiftDebris";
 pub const WORKGROUP_SIZE: u32 = 64;
 
 /// [`DebrisRecord::shape`]: `half` is its half extents.
@@ -86,6 +89,9 @@ pub struct DebrisStep {
     /// How far a body sinks before a contact pushes it out, metres: the web driver gives 0.005.
     pub slop: f32,
     pub pad: f32,
+    /// How far the origin just moved, read by [`SHIFT_ENTRY_POINT`] alone.
+    pub shift: [f32; 3],
+    pub pad2: f32,
 }
 
 /// A node of a tree: of a static body's, or of the one over the static bodies.
@@ -234,8 +240,10 @@ mod tests {
 
     #[test]
     fn the_shader_has_its_entry_point_and_bindings() {
-        let entry = format!("@compute @workgroup_size({WORKGROUP_SIZE}) fn {ENTRY_POINT}(");
-        assert!(WGSL.contains(&entry));
+        for name in [ENTRY_POINT, SHIFT_ENTRY_POINT] {
+            let entry = format!("@compute @workgroup_size({WORKGROUP_SIZE}) fn {name}(");
+            assert!(WGSL.contains(&entry), "{name}");
+        }
         for declared in [
             "@binding(0) var<uniform> step:DebrisStep;",
             "@binding(1) var<storage,read> staticNodes:array<StaticNode>;",

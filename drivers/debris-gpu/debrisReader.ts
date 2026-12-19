@@ -20,13 +20,15 @@ export function createDebrisReader(
     asked = 0
   return {
     copies: () => copies,
-    /** Adds the copy of the first `count` records to `encoder`, unless one is under way. */
+    /** Adds the copy of the first `count` records to `encoder`, unless one is under way: whether it
+     *  did. */
     copy(encoder: GPUCommandEncoder, count: number) {
-      if (waiting) return
+      if (waiting) return false
       asked = 4 * DEBRIS_BODY_FLOATS * count
       encoder.copyBufferToBuffer(bodies, 0, staging, 0, asked)
       waiting = true
       copies++
+      return true
     },
     /** Asks the copy just submitted for its bytes. */
     read() {

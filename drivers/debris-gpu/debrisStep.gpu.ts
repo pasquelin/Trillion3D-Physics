@@ -83,7 +83,7 @@ async function settle() {
   const debris = await createDebrisGpu(device, BODIES),
     bounceFrom = RESTITUTION_THRESHOLD * STEP
   world.forEach((piece, id) => debris.statics.add(id, piece))
-  debris.sendWorld()
+  debris.sendWorld([0, 0, 0])
   debris.write(0, records())
   debris.setStep({ gravity: GRAVITY, dt: STEP, bounceFrom, slop: PENETRATION_SLOP }, BODIES)
   const run = async (steps: number) => {

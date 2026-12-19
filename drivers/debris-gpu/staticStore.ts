@@ -103,10 +103,11 @@ export function createStaticStore(device: GPUDevice) {
       }
       return one
     },
-    /** Writes what changed since it was last called. A `RangeError` where the device has no room. */
-    send() {
+    /** Writes what changed since it was last called, the bodies' places from `origin`: one that
+     *  moved writes no triangle. A `RangeError` where the device has no room. */
+    send(origin: readonly number[]) {
       for (const one of kept.values()) if (one.words) place(one, one.words)
-      const tree = worldTree([...kept.values()])
+      const tree = worldTree([...kept.values()], origin)
       worldNodes.fit(tree.nodes.byteLength / (4 * STATIC_NODE_WORDS))
       bodies.fit(kept.size)
       worldNodes.write(0, tree.nodes)

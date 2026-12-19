@@ -29,9 +29,18 @@ export const DEBRIS_AT = {
 /** A body: its masses are per unit of mass, which a contact with a body that never moves cancels. */
 export const DEBRIS_BODY_WGSL = `struct DebrisBody{position:vec4f,rotation:vec4f,linear:vec4f,angular:vec4f,half:vec4f,inertia:vec4f,matter:vec4f,at:vec4f,facing:vec4f,previousPosition:vec4f,previousRotation:vec4f,}`
 
-/** Floats of a step's parameters: gravity and dt, then count, restitution threshold, slop. */
-export const DEBRIS_STEP_FLOATS = 8
-export const DEBRIS_STEP_WGSL = `struct DebrisStep{gravity:vec3f,dt:f32,count:f32,bounceFrom:f32,slop:f32,pad:f32,}`
+/** Floats of a step's parameters, and where each field starts. `shift` is read by `shiftDebris`
+ *  alone: how far the origin just moved. */
+export const DEBRIS_STEP_FLOATS = 12
+export const DEBRIS_STEP_AT = {
+  gravity: 0,
+  dt: 3,
+  count: 4,
+  bounceFrom: 5,
+  slop: 6,
+  shift: 8,
+} as const
+export const DEBRIS_STEP_WGSL = `struct DebrisStep{gravity:vec3f,dt:f32,count:f32,bounceFrom:f32,slop:f32,pad:f32,shift:vec3f,}`
 
 /** Words of a node of a static tree: its box, and its two children, or a leaf's first item and
  *  `LEAF_BIT` with its count. The items of a static body's tree are its triangles, those of the
@@ -40,7 +49,7 @@ export const STATIC_NODE_WORDS = 8
 export const LEAF_BIT = 0x80000000
 export const STATIC_NODE_WGSL = `struct StaticNode{low:vec3f,a:u32,high:vec3f,b:u32,}`
 
-/** Words of a static body: its middle, then where its nodes and its triangles start. */
+/** Words of a static body: its middle from the origin, then where its nodes and its triangles start. */
 export const STATIC_BODY_WORDS = 8
 export const STATIC_BODY_WGSL = `struct StaticBody{at:vec3f,nodes:u32,triangles:u32,}`
 
