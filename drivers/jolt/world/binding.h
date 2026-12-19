@@ -42,12 +42,12 @@ struct Slot {
   bool soft = false;
   /** Its place in `soft.cpp`'s list, kept in step with it: a teleport finds it without a scan. */
   uint32_t softAt = 0;
-  /** A ragdoll's part (`ragdoll.cpp`), of the ragdoll whose id slot is `rig`: its pose goes in its
-   *  ragdoll's record, not the pose buffer, and its removal takes the whole ragdoll out. */
+  /** A module's part (`modules.h`), of the assembly whose id slot is `rig`: its pose goes in its
+   *  module's own record, not the pose buffer, and its removal takes the whole assembly out. */
   bool part = false;
   uint32_t rig = 0;
-  /** The ragdolls' hands that hold it — a weapon, a grip (`countHeld`) —: a contact of a body none
-   *  holds asks no ragdoll whether it passes through (`ragdollHolds`). */
+  /** The parts that hold it: a contact of a body none holds asks no module whether it passes
+   *  through (`partHolds`). */
   uint32_t held = 0;
   /** A height field's samples a side and its frame's scale, as its ADD gave them: what its writes
    *  are read in (`terrain.cpp`); 0 samples for any other body. */
@@ -70,7 +70,7 @@ struct Slot {
   /** Its gravity scale, as ADD and GRAVITY_SCALE gave it: what a vehicle's own gravity, which
    *  Jolt applies in its place, gives back when it ends (`vehicleTune.cpp`). */
   float gravityScale = 1;
-  /** The ragdolls' drives counted when ADD made its body (`World::drives`): added since they were
+  /** The modules' drives counted when ADD made its body (`World::drives`): added since they were
    *  last driven while it holds the count of now; 0 for a body no ADD made. */
   uint32_t added = 0;
 };
@@ -135,17 +135,15 @@ struct World {
   double travel = 0;
   uint32_t viewEpoch = 1;
   /** Counts the changes of what stands still — a static body removed or moved, a height field
-   *  written — and of up (gravity): the ground proved under the ragdolls' soles stands while it
-   *  does not move on (`Leg::proved`). A body added only adds to what a cast meets. */
+   *  written — and of up (gravity): a ground a module proved by its casts stands while it does not
+   *  move on. A body added only adds to what a cast meets. */
   uint32_t staticEpoch = 1;
-  /** Counts the steps that drove the ragdolls (`driveRagdolls`), from 1: a body whose slot holds
-   *  the count of now (`Slot::added`) was added since. A ragdoll set on its ground, its targets
-   *  still, reads its ground again for one added within its reach, which may lie in its parts
-   *  (`groundHolds`), asked at each of those steps. */
+  /** Counts the steps that drove the modules (`beforeStep`), from 1: a body whose slot holds the
+   *  count of now (`Slot::added`) was added since. A module at rest so reads again what it stands
+   *  on for a body added within its reach, which may lie in its parts. */
   uint32_t drives = 1;
-  /** The bodies whose friction changed (MATERIAL) since the ragdolls last read their grips: what a
-   *  planted sole on one of them grips by is read anew (`Leg::grip`), no ground looked for again —
-   *  no other sole read. */
+  /** The bodies whose friction changed (MATERIAL) since the modules were last driven
+   *  (`frictionSet`): a part that grips one reads its grip anew, no ground looked for again. */
   std::vector<JPH::BodyID> frictionChanged;
   /** Touching pairs by engine ids: sub-shape contacts counted, `ENTERED` once the page was told;
    *  a soft body's with the step that last saw it touch (`softContacts.cpp`). */
@@ -208,12 +206,12 @@ void leaveAll(uint32_t engine);
 /// `wakes`, it leaves the world for good and what rested on it asleep is woken (`REMOVE_WAKES`).
 void removeBody(uint32_t index, bool wakes = false);
 /// Wakes what stands within `about` and a contact's reach of it — what rested on a body that leaves
-/// or that it now passes through —, but the parts of a ragdoll the level of detail paused.
+/// or that it now passes through —, but the parts a module paused (`partPaused`).
 void wakeAbout(JPH::AABox about);
 /// The shape an ADD command (`w`, from its opcode) describes, or null when refused.
 JPH::RefConst<JPH::Shape> shapeOf(const uint32_t *w);
 /// The capsule of `radius` whose cylinder reaches `half` each way of its centre along its y, about
-/// that centre (`shapes.cpp`): a body's, a query's and a ragdoll part's capsule, made the sphere of
+/// that centre (`shapes.cpp`): a body's, a query's and a module part's capsule, made the sphere of
 /// its radius where Jolt's contacts on its side would lie farther off it than that sphere falls
 /// short of it. The character keeps its capsule: its own sweep reads the other body's face, never
 /// its own.
@@ -275,78 +273,12 @@ bool restoreVehicle(uint32_t id, JPH::StateRecorder &in);
 /// the step's commands just made, before they step; nothing when none is due.
 void loadCarry();
 
-/// The ragdolls' commands (`ragdoll.cpp`, ragdollLayout.ts): RAGDOLL followed by its parts,
-/// RAGDOLL_DRIVE and RAGDOLL_POSE by their per-part words.
-/// Runs one ragdoll command, its word count in `words`; false (with `world().error`) on a bad one.
-bool ragdollCommand(const uint32_t *w, uint32_t &words);
-/// Takes out the ragdoll whose part is in slot `index`, every part with it (`removeBody`).
-void dropRagdollOf(uint32_t index);
-/// The ragdoll whose part is in slot `index` was pushed by `impulse` (N·s, world): its stagger and
-/// its head guard (`ragdollReflexes.cpp`), and a planted sole swept past what its friction holds
-/// (`ragdollGround.cpp`). Struck by a body (`contacts.cpp`) moving at `striker` m/s into the part
-/// along `impulse` as they met, one too light to move it (`stagger.struck` of `stagger.speed`) is
-/// none, and its reflexes feel `bump.felt` of the share that body brought (`bump.share`); a blow
-/// they answer is written for a ragdoll that asks it (`EVENT_STRUCK`), naming that body, engine id
-/// `by`.
-void noteRagdollHit(uint32_t index, JPH::Vec3 impulse, bool struckByBody = false, float striker = 0,
-                    uint32_t by = MISS);
-/// Whether slot `index` is a part of a ragdoll whose reflexes run and answer the blows of a body
-/// whose filter is `by` — its channel one of the ragdoll's `struckBy` (RAGDOLL_COLLISION): what a
-/// blow on it is noted for. Read during the step, from any thread: nothing written.
-bool ragdollReacts(uint32_t index, JPH::ObjectLayer by);
-/// The mass of the ragdoll's part in slot `index` and of all that hangs from it, kg, as simulated —
-/// what its reflexes weigh a blow on it against (`noteRagdollHit`); 0 for a slot of no ragdoll's
-/// part. Read during the step, from any thread: nothing written.
-float ragdollStruckMass(uint32_t index);
-/// Whether slot `index` is a part of a ragdoll whose acts read the water (`noteRagdollWater`): one
-/// asked none is borne up by the water alone, nothing of it noted.
-bool ragdollReadsWater(uint32_t index);
-/// The water reaches the ragdoll's part in slot `index` at this step (`buoyancy.cpp`), one whose
-/// acts read it (`ragdollReadsWater`): `share` of its volume under the surface, which stands `level`
-/// high along up over it, the water a medium of `yield` and `suction` Pa (none: water) — what its
-/// acts in a medium read (`ragdollActsMedia.cpp`), noted before the ragdolls are driven; a part the
-/// water does not reach is noted nothing.
-void noteRagdollWater(uint32_t index, float share, float level, float yield, float suction);
 /// What a medium that yields — mud: `yield` Pa against a motion through it, `suction` Pa against a
 /// rise out of it, each over the area the part of `body`'s bounds under the surface — `share` of it
 /// under — shows along that way (`areaSeen`): a sole sunk level its whole underside — holds `body`
 /// by as it starts to rise along `rise` (a length 1) out of it, N: the
 /// medium's own hold (`buoyancy.cpp` holdInMud) at a rise, what a leg must pull its foot out with.
 float mudHold(const JPH::Body &body, JPH::Vec3Arg rise, float share, float yield, float suction);
-/// The density of the flesh of the ragdoll's part in slot `index`, kg/m³: its flesh's own mass over
-/// its capsule's volume (`RAGDOLL_PART_AT.flesh`), never the mass it is simulated at, held near its
-/// parent's along its chain — what the world's water bears it as (`buoyancy.cpp`); 0 for a slot of
-/// no ragdoll's part.
-float ragdollFleshDensity(uint32_t index);
-/// Whether slot `index` is a part of a ragdoll the level of detail paused (`RAGDOLL_ASLEEP`): it
-/// waits asleep as it is until its drive wakes it (`ragdoll.cpp`).
-bool ragdollPaused(uint32_t index);
-/// A body left the world: no ragdoll grips it, aims with it or carries it any more
-/// (`ragdollTargets.cpp`).
-void forgetBody(JPH::BodyID body);
-/// `ground` left the world for good: each ragdoll a planted sole of which stood on it is roused
-/// (`rouseRig`), asleep on its feet or not — it feels its ground go, falls or hangs, and what it
-/// grips bears its weight as it tires (`ragdollTargets.cpp`).
-void rouseStanding(JPH::BodyID ground);
-/// A body a ragdoll's hand grips was put elsewhere at once: each ragdoll gripping it runs its
-/// controller before the next step, at rest or not, which opens a grip whose ends parted
-/// (`ragdollGrab.cpp` holdGrip) rather than have its joint yank them together.
-void redriveHolders(JPH::BodyID body);
-/// The page jointed (`on`) or unjointed the body `body` and the ragdoll part in slot `part`, by
-/// the joint `joint`: what the part's ragdoll carries, its balance counts (`joints.cpp`).
-void carryBody(uint32_t part, JPH::BodyID body, uint32_t joint, bool on);
-/// Whether the ragdoll whose part is in slot `part` holds `other`: what a hand aims with, or what
-/// the part — the end of an arm — grips, closed around it. The two never collide (`contacts.cpp`).
-/// `ragdollsHold` says whether any ragdoll holds or grips a body (`noteHeld`).
-bool ragdollHolds(uint32_t part, JPH::BodyID other);
-extern bool ragdollsHold;
-/// Drives each ragdoll's parts for a step of `dt` seconds, before the bodies move.
-void driveRagdolls(float dt);
-/// Closes, once the bodies have stepped, the joints of each ragdoll held to what the solve never
-/// moves, outward from its holds (`ragdollHeld.cpp`).
-void closeHeldRagdolls();
-/// Writes the ragdolls' state once the bodies have stepped.
-void writeRagdolls();
 
 /// The soft bodies' command (`soft.cpp`, softCommands.ts): its fixed words, then per vertex
 /// `SOFT_VERTEX_WORDS` (`words.h`), then its triangle corners, then a cooked body's settings bytes.

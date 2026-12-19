@@ -3,9 +3,10 @@
 // pushes every body at its pieces' centre of buoyancy, each piece measured exactly (`submerged.h`).
 // A piece is a compound's sub-shape, a slice of a single shape longer than the slice length, or
 // the whole body. A medium that yields — mud — holds each body under it too (`holdInMud`), and a
-// ragdoll's part is told the share of it under (`noteRagdollWater`). Word layouts:
+// module's part is told the share of it under (`partInWater`). Word layouts:
 // `packages/sdk-core/src/physics/layout.ts` (WATER_PIECE_WORDS, BUOYANCY_WORDS, PLANE_WORDS).
 #include "world/binding.h"
+#include "modules.h"
 #include "water/submerged.h"
 #include "world/words.h"
 
@@ -148,9 +149,9 @@ uint32_t runBuoyancy(const uint32_t *w) {
     Vec3 scale = Vec3::sOne();
     const Shape *compound = shape ? compoundOf(*shape, place, scale) : nullptr;
     uint32_t limit = compound ? static_cast<const CompoundShape *>(compound)->GetNumSubShapes() : MAX_SLICES;
-    // A ragdoll's part whose acts read the water (`ragdollReadsWater`) is told it — the surface's
-    // height over it along up, its highest piece's plane —: one asked none is borne up alone.
-    bool told = body && slot->part && ragdollReadsWater(engine & INDEX_MASK);
+    // A module's part that reads the water (`partReadsWater`) is told it — the surface's height
+    // over it along up, its highest piece's plane —: any other is borne up alone.
+    bool told = body && slot->part && partReadsWater(engine & INDEX_MASK);
     float level = -std::numeric_limits<float>::infinity();
     for (; plane < end && plane[0] == engine; plane += PLANE_WORDS) {
       if (!body || !body->IsDynamic()) continue;
@@ -170,19 +171,19 @@ uint32_t runBuoyancy(const uint32_t *w) {
     // Every piece measured exactly (`submerged.h`): their volumes are the body's.
     Vec3 centre = sums.moment / sums.volume;
     // Jolt's buoyancy factor is the fluid's density over the body's: `density` is the water's. A
-    // ragdoll's part is borne as its flesh — its own density (`ragdollFleshDensity`), never the one
+    // module's part is borne as its flesh — its own density (`partDensity`), never the one
     // of the mass it is simulated at, held near its parent's along its chain —: its lift goes with
     // that mass, as its weight does, so each part floats or sinks as its flesh would — an arm
     // simulated at twice its flesh no denser in the water than it, the body afloat chest up.
-    float flesh = slot->part ? ragdollFleshDensity(engine & INDEX_MASK) : 0.0f;
+    float flesh = slot->part ? partDensity(engine & INDEX_MASK) : 0.0f;
     float factor = flesh > 0 ? density / flesh : density * sums.total * body->GetMotionProperties()->GetInverseMass();
     body->ApplyBuoyancyImpulse(sums.total, sums.volume, centre, factor, linearDrag, angularDrag, current,
                                gravity, world.fixedStep);
-    // In water, a body no ragdoll's acts read is done; in mud it is held, and a part read is told.
+    // In water, a body no module reads is done; in mud it is held, and a part read is told.
     if (!mud && !told) continue;
     float share = sums.volume / sums.total;
     if (mud) holdInMud(*body, share, yield, suction, gravity, world.fixedStep);
-    if (told) noteRagdollWater(engine & INDEX_MASK, share, level, yield, suction);
+    if (told) partInWater(engine & INDEX_MASK, share, level, yield, suction);
   }
   return BUOYANCY_WORDS + count * PLANE_WORDS;
 }

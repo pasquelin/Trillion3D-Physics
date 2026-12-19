@@ -12,8 +12,8 @@ namespace trillion {
 namespace {
 
 /// Whether one of the joints that keep the body in `slot` (`body`) apart holds it off `other`: a
-/// joint to `other` itself, or to a part of the ragdoll `other` is a part of (slot `otherSlot`) —
-/// a body hung from a ragdoll's part so passes through its whole skeleton, as an attached object
+/// joint to `other` itself, or to a part of the assembly `other` is a part of (slot `otherSlot`) —
+/// a body hung from a module's part so passes through its whole assembly, as an attached object
 /// ignores every body of the one it is attached to.
 bool keptOff(uint32_t slot, const Body &body, uint32_t otherSlot, const Body &other) {
   const std::vector<Slot> &slots = world().slots;

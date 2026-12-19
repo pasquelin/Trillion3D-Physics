@@ -1,8 +1,10 @@
 // The command buffer: body creation with its shape, cooked shapes restored and released, removal
 // (its joints and vehicles first), teleport, kinematic moves, velocities, impulses (at the centre
 // of mass, at a point, angular), wake/freeze, gravity; joints are `joints.cpp`'s, vehicles
-// `vehicles.cpp`'s, ragdolls `ragdoll.cpp`'s. Word layouts: `packages/sdk-core/src/physics/layout.ts`.
+// `vehicles.cpp`'s, a module's go to it (`modules.h`). Word layouts:
+// `packages/sdk-core/src/physics/layout.ts`.
 #include "world/binding.h"
+#include "modules.h"
 #include "world/filters.h"
 #include "world/restore.h"
 #include "terrain/terrain.h"
@@ -105,7 +107,7 @@ bool add(const uint32_t *w) {
   slot.flags = flags;
   slot.used = true;
   slot.gravityScale = settings.mGravityFactor;
-  // It may lie in a ragdoll set on its ground: added within its reach, it is read at that ragdoll's
+  // It may lie in a module's parts at rest: added within their reach, it is read at that module's
   // next drive (`Slot::added`).
   slot.added = world.drives;
   // A height field keeps its samples a side and its scale: its writes are read in them.
@@ -141,7 +143,7 @@ void runOnBody(const uint32_t *w, Slot &slot, uint32_t index) {
       if (!slot.soft && bodies.GetMotionType(slot.id) == EMotionType::Static) ++world.staticEpoch;
       if (slot.soft) teleportSoft(slot, vec3(w + 2), quat(w + 5));
       else bodies.SetPositionAndRotation(slot.id, RVec3(vec3(w + 2)), quat(w + 5), EActivation::Activate);
-      if (slot.held) redriveHolders(slot.id);
+      if (slot.held) heldBodyMoved(slot.id);
       break;
     // Driven there over the fixed steps of the page's frame — in a run without a step, over the
     // next one —: its speed that move's
@@ -172,7 +174,7 @@ void runOnBody(const uint32_t *w, Slot &slot, uint32_t index) {
     case IMPULSE_AT:
       bodies.AddImpulse(slot.id, vec3(w + 2), RVec3(vec3(w + 5)));
       keepAwake(bodies, slot.id, vec3(w + 2));
-      if (slot.part) noteRagdollHit(index, vec3(w + 2));
+      if (slot.part) partPushed(index, vec3(w + 2));
       break;
     case WAKE:
       bodies.ActivateBody(slot.id);
@@ -191,9 +193,8 @@ void runOnBody(const uint32_t *w, Slot &slot, uint32_t index) {
       break;
     }
     default:  // MATERIAL
-      // A friction changed: what the ragdolls' soles on it grip by is read anew
-      // (`World::frictionChanged`).
-      if (bodies.GetFriction(slot.id) != f32(w + 2)) world.frictionChanged.push_back(slot.id);
+      // A friction changed: what the modules' parts on it grip by is read anew (`frictionSet`).
+      if (bodies.GetFriction(slot.id) != f32(w + 2)) frictionSet(slot.id);
       bodies.SetFriction(slot.id, f32(w + 2));
       bodies.SetRestitution(slot.id, f32(w + 3));
   }
@@ -204,8 +205,7 @@ void runOnBody(const uint32_t *w, Slot &slot, uint32_t index) {
 uint32_t worldCommand(const uint32_t *w) {
   switch (w[0]) {
     case GRAVITY:
-      // A new up turns the casts the ground under the ragdolls' soles was proved by
-      // (`World::staticEpoch`).
+      // A new up turns the casts the modules proved their ground by (`World::staticEpoch`).
       if (vec3(w + 1) != trillion::world().system->GetGravity()) ++trillion::world().staticEpoch;
       trillion::world().system->SetGravity(vec3(w + 1));
       holdSofts();
@@ -291,9 +291,9 @@ bool runCommands(const uint32_t *w, uint32_t count) {
       w += vehicleCommand(w);
       continue;
     }
-    if (op == RAGDOLL || op == RAGDOLL_DRIVE || op == RAGDOLL_POSE || (op >= RAGDOLL_TARGET && op <= RAGDOLL_COLLISION)) {
+    if (isModuleCommand(op)) {
       uint32_t words = 0;
-      if (!ragdollCommand(w, words)) return false;
+      if (!moduleCommand(w, words)) return false;
       w += words;
       continue;
     }

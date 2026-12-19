@@ -5,6 +5,7 @@
 // pool of any size sends the single thread's events in the single thread's order.
 #include "world/contacts.h"
 #include "joints/joints.h"
+#include "modules.h"
 #include "terrain/terrain.h"
 
 #include <Jolt/Physics/Collision/EstimateCollisionResponse.h>
@@ -80,30 +81,28 @@ void passThrough(const Body &a, const Body &b, ContactSettings &settings) {
     settings.mIsSensor = true;
 }
 
-/// Whether the body of engine id `part`, a part of a ragdoll whose reflexes run, is struck by
-/// `striking` (engine id `by`): a body that moves — dynamic or kinematic, not the static scene a
-/// fall lands on —, of no part of the same ragdoll, of a channel the ragdoll answers (`struckBy`).
-/// Its reflexes answer that blow as they answer
-/// a hit (`noteRagdollHit`).
+/// Whether the body of engine id `part`, a module's part, is struck by `striking` (engine id `by`):
+/// a body that moves — dynamic or kinematic, not the static scene a fall lands on —, no part of the
+/// same assembly, one the part answers the blows of (`partAnswers`).
 bool struckPart(uint32_t part, uint32_t by, const Body &striking) {
   const Slot &own = world().slots[part & INDEX_MASK], &other = world().slots[by & INDEX_MASK];
   if (!own.part || striking.IsStatic() || (other.part && other.rig == own.rig)) return false;
-  return ragdollReacts(part & INDEX_MASK, striking.GetObjectLayer());
+  return partAnswers(part & INDEX_MASK, striking.GetObjectLayer());
 }
 
 /// How much harder than Jolt's estimate — the struck part met alone, at its own mass — the blow of
-/// `striking` on ragdoll part `struck` (engine id `part`) is, its reflexes weighing it against the
-/// part and all that hangs from it (`ragdollStruckMass`): the estimate's reduced mass of the two
-/// bodies, the struck one's mass that whole's, the striker's its own — a kinematic one none to
-/// spare. The same mass basis on both sides of the hit's measure (`noteRagdollHit`).
+/// `striking` on part `struck` (engine id `part`) is, its module weighing it against the part and
+/// all that hangs from it (`partStruckMass`): the estimate's reduced mass of the two bodies, the
+/// struck one's mass that whole's, the striker's its own — a kinematic one none to spare. The same
+/// mass basis on both sides of the hit's measure (`partStruck`).
 float subtreeBlow(const Body &struck, const Body &striking, uint32_t part) {
-  float own = struck.GetMotionProperties()->GetInverseMass(), whole = ragdollStruckMass(part & INDEX_MASK);
+  float own = struck.GetMotionProperties()->GetInverseMass(), whole = partStruckMass(part & INDEX_MASK);
   float other = striking.IsDynamic() ? striking.GetMotionProperties()->GetInverseMass() : 0.0f;
   return own > 0 && whole > 0 ? (other + own) / (other + 1 / whole) : 1.0f;
 }
 
 /// Keeps the blow `push` (N·s, world) body `by`, coming into it at `striker` m/s along it, gave
-/// ragdoll part `part`, noted once `Update` is done (`replayContacts`).
+/// part `part`, told once `Update` is done (`replayContacts`).
 void deferStrike(uint32_t part, uint32_t by, Vec3 push, float striker) {
   ContactRecord record{ContactRecord::STRUCK, part, by, striker, Float3(0, 0, 0), false, 0};
   push.StoreFloat3(&record.point);
@@ -150,18 +149,17 @@ void Listener::OnContactAdded(const Body &a, const Body &b, const ContactManifol
 
 ValidateResult Listener::OnContactValidate(const Body &a, const Body &b, RVec3Arg,
                                           const CollideShapeResult &result) {
-  // A pair a joint keeps apart — a body hung so from a ragdoll's part, and every part of that
-  // ragdoll —, a ragdoll's part and what its hand aims with, or the end of an arm and what it
-  // grips, never collide.
+  // A pair a joint keeps apart — a body hung so from a module's part, and every part of that
+  // assembly —, or a part and what it holds (`partHolds`), never collide.
   if (jointedApart(a, b)) return ValidateResult::RejectAllContactsForThisBodyPair;
-  if (ragdollsHold) {
+  if (partsHold()) {
     const std::vector<Slot> &slots = world().slots;
     const std::vector<uint32_t> &engineOf = world().engineOf;
     uint32_t sa = engineOf[a.GetID().GetIndex()] & INDEX_MASK, sb = engineOf[b.GetID().GetIndex()] & INDEX_MASK;
-    // A body no hand holds asks no ragdoll (`Slot::held`).
+    // A body no part holds asks no module (`Slot::held`).
     bool partA = slots[sa].part && slots[sa].id == a.GetID(), partB = slots[sb].part && slots[sb].id == b.GetID();
-    bool heldByA = partA && slots[sb].held && ragdollHolds(sa, b.GetID());
-    bool heldByB = partB && slots[sa].held && ragdollHolds(sb, a.GetID());
+    bool heldByA = partA && slots[sb].held && partHolds(sa, b.GetID());
+    bool heldByB = partB && slots[sa].held && partHolds(sb, a.GetID());
     if (heldByA || heldByB) return ValidateResult::RejectAllContactsForThisBodyPair;
   }
   return validateTerrain(a, result.mSubShapeID1, b, result.mSubShapeID2);
@@ -245,7 +243,7 @@ void replayContacts() {
     if (r.kind == ContactRecord::ADDED) added(w, r);
     else if (r.kind == ContactRecord::REMOVED) removed(w, r);
     else if (r.kind == ContactRecord::SOFT) soft(w, r);
-    else noteRagdollHit(r.a & INDEX_MASK, Vec3(r.point), true, r.impulse, r.b);
+    else partStruck(r.a & INDEX_MASK, Vec3(r.point), r.impulse, r.b);
   }
 }
 

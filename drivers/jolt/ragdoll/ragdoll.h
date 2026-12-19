@@ -4,6 +4,7 @@
 // and each step's drive. Word layouts: `packages/sdk-core/src/physics/ragdoll/ragdollLayout.ts`.
 #pragma once
 
+#include "modules.h"
 #include "world/binding.h"
 #include "ragdoll/ragdollReflexes.h"
 
