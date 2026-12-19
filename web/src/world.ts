@@ -120,13 +120,18 @@ export function createWorld(options: WorldOptions) {
       held.delete(id)
       if (body.motion === 'static') for (const other of drivers) other.removeStatic?.(id)
     },
-    /** One fixed step of every driver. */
-    step(seconds: number) {
+    /** One fixed step of every driver. A driver on the host's GPU records its own in `encoder`, where
+     *  one is given: the host submits it, then calls `submitted`. */
+    step(seconds: number, encoder?: GPUCommandEncoder) {
       for (const driver of drivers) {
         const reason = driver.stopped?.()
         if (reason) leave(driver, reason)
       }
-      for (const driver of drivers) if (!driver.stopped?.()) driver.step(seconds)
+      for (const driver of drivers) if (!driver.stopped?.()) driver.step(seconds, encoder)
+    },
+    /** Tells the drivers that the host submitted the encoder it gave `step`. */
+    submitted() {
+      for (const driver of drivers) driver.submitted?.()
     },
     pose: (id: number): Pose => entryOf(id).driver.pose(id),
     /** Sets a body's speed, m/s, and its spin, rad/s, where one is given. */

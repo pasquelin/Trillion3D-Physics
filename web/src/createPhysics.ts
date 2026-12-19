@@ -37,8 +37,9 @@ export async function createPhysics(options: PhysicsOptions = {}) {
   return {
     ...world,
     add: (body: BodyOptions) => world.add(body),
-    /** One fixed step, of a sixtieth of a second by default. */
-    step: (seconds = STEP) => world.step(seconds),
+    /** One fixed step, of a sixtieth of a second by default. The GPU records its own in `encoder`,
+     *  where one is given: submit it, then call `submitted`. */
+    step: (seconds = STEP, encoder?: GPUCommandEncoder) => world.step(seconds, encoder),
     /** The Jolt module and its raw command words, for the roles with no page yet
      *  (`trillion3d-physics/jolt`). */
     jolt,
