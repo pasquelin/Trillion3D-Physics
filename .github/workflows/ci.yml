@@ -55,6 +55,18 @@ jobs:
             if ! grep -Eq '\bf32x4\.' <<<"$code"; then echo "$module: simd128 missing"; exit 1; fi
             sha256sum "$module"
           done
+      # The npm package over the module just built: printed files up to date, types, unit tests.
+      # Its GPU proof (`npm run test:gpu`) needs a real GPU, which these machines do not have.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Web package
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          npm run check
+          npm test
       # `-DRAGDOLL=OFF` links without the ragdoll's folder, and exports none of its functions.
       - name: Build the module without the ragdoll
         run: |
@@ -101,10 +113,29 @@ jobs:
           cmake --build build/cook --target joltCook --parallel
       - run: node --test bench/commands.test.ts
 
+  # The crate, with and without the ragdoll, then the package crates.io would receive, compiled
+  # outside the repository.
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo test --no-default-features
+      - run: cargo package
+
   # The one required check of `.github/ruleset.json`: a single stable name whatever the jobs above
   # are split into. A job that failed, was cancelled or never ran fails it.
   validate:
-    needs: [webassembly, native]
+    needs: [webassembly, native, rust]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
