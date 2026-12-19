@@ -60,7 +60,7 @@ function staticBytes(pieces: readonly StaticPiece[]): StaticBytes {
   })
   const joined = (parts: ArrayBuffer[]) =>
     Uint8Array.from(parts.flatMap((part) => Array.from(new Uint8Array(part)))).buffer
-  const { nodes, bodies } = worldTree(placed)
+  const { nodes, bodies } = worldTree(placed, [0, 0, 0])
   return {
     nodes: joined(trees.map((tree) => tree.nodes)),
     triangles: joined(trees.map(({ triangles }) => triangles.buffer)),
@@ -83,24 +83,26 @@ function bodyScope(floats: Float32Array, k: number) {
  *  `bodies` as the program leaves them, `records()` as a buffer holds them. */
 export function stepOver(world: StaticBytes, records: Float32Array, words: ArrayLike<number>) {
   const bodies = Array.from({ length: words[4] }, (_, k) => bodyScope(records, k))
-  const { stepBody } = shaderRun<{ stepBody(index: number): void }>(
-    DEBRIS_STEP_PROGRAM,
-    ['stepBody'],
-    {
-      ...F32_SCOPE,
-      ...staticScope(world),
-      bodies,
-      step: {
-        ...{ gravity: [words[0], words[1], words[2]], dt: words[3] },
-        ...{ count: words[4], bounceFrom: words[5], slop: words[6], pad: 0 },
-      },
-      contacts: new Array(MAX_CONTACTS),
-      stack: [],
+  const { stepBody, shiftDebris } = shaderRun<{
+    stepBody(index: number): void
+    shiftDebris(id: number[]): void
+  }>(DEBRIS_STEP_PROGRAM, ['stepBody', 'shiftDebris'], {
+    ...F32_SCOPE,
+    ...staticScope(world),
+    bodies,
+    step: {
+      ...{ gravity: [words[0], words[1], words[2]], dt: words[3] },
+      ...{ count: words[4], bounceFrom: words[5], slop: words[6], pad: 0 },
+      shift: [words[8], words[9], words[10]],
     },
-  )
+    contacts: new Array(MAX_CONTACTS),
+    stack: [],
+  })
   return {
     bodies,
     records: () => bodies.flatMap((body) => Object.values(body).flat()),
+    /** Every body taken to the origin moved by the parameters' `shift`. */
+    shift: () => bodies.forEach((_, k) => shiftDebris([k, 0, 0])),
     step(times: number) {
       for (let t = 0; t < times; t++) for (let k = 0; k < bodies.length; k++) stepBody(k)
     },
@@ -114,5 +116,6 @@ export function debrisRun(world: readonly StaticPiece[], starts: readonly Debris
   const bounceFrom = RESTITUTION_THRESHOLD * STEP
   return stepOver(staticBytes(world), floats, [
     ...[...GRAVITY, STEP, starts.length, bounceFrom, PENETRATION_SLOP],
+    ...[0, 0, 0, 0, 0],
   ])
 }

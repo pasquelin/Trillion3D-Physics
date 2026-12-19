@@ -72,15 +72,19 @@ export function writeDebris(floats: Float32Array, slot: number, body: DebrisStar
   put(DEBRIS_AT.previousRotation, body.rotation)
 }
 
-/** Whether the body of `record`, turned any way, may touch the box about `centre`. */
+/** Whether the body of `record`, its place from `origin` and turned any way, may touch the box about
+ *  `centre`. */
 export function touches(
   record: Float32Array,
+  origin: readonly number[],
   { centre, half }: { centre: number[]; half: number[] },
 ) {
   const at = DEBRIS_AT.half,
     // No point of any of its shapes is farther from its centre than its half sizes together.
     reach = record[at] + record[at + 1] + record[at + 2] + AHEAD
-  return centre.every((v, a) => Math.abs(record[DEBRIS_AT.position + a] - v) <= half[a] + reach)
+  return centre.every(
+    (v, a) => Math.abs(record[DEBRIS_AT.position + a] + origin[a] - v) <= half[a] + reach,
+  )
 }
 
 /** Whether the steps to come leave `record` as it is: at rest, its previous pose its own. */

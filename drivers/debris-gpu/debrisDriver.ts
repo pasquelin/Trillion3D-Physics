@@ -20,6 +20,8 @@ export type DebrisDriverOptions = {
   /** The most debris at once, 16384 by default: 176 bytes each on the GPU, twice. */
   capacity?: number
   gravity?: ArrayLike<number>
+  /** Where the records are measured from at first, in whole metres: the world's origin by default. */
+  origin?: ArrayLike<number>
 }
 
 /** What a driver knows of one of its bodies. */
@@ -30,9 +32,19 @@ type Held = {
   rests: boolean
   /** The reads asked before its record was last written: theirs is an older one. */
   since: number
+  /** What its record is measured from: the origin as it was written or read. */
+  from: readonly number[]
 }
 
 export type DebrisDriver = Awaited<ReturnType<typeof createDebrisDriver>>
+
+/** `at` as an origin. Whole metres alone: 32 bits hold them, so no record is rounded for a move. */
+function wholeMetres(at: ArrayLike<number>): readonly number[] {
+  const out = Array.from(at)
+  if (out.length !== 3 || !out.every((v) => Number.isInteger(v) && Math.fround(v) === v))
+    throw new RangeError(`the origin ${out} is not three whole numbers of metres`)
+  return out
+}
 
 export async function createDebrisDriver(options: DebrisDriverOptions) {
   const { device, capacity = 16384, gravity = GRAVITY } = options
@@ -50,6 +62,9 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     stepOf = { dt: 0, count: 0 },
     /** A step is in an encoder of the host's, not submitted as far as it said. */
     recorded = false,
+    origin = wholeMetres(options.origin ?? [0, 0, 0]),
+    /** The origin as the read under way was asked. */
+    readFrom = origin,
     disposed = false,
     failed: string | undefined,
     /** Why the device takes no static world such as this one. */
@@ -67,6 +82,7 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
       if (one.rests || one.since >= copy) continue
       const record = recordOf(one.slot)
       record.set(read.subarray(at, at + DEBRIS_BODY_FLOATS))
+      one.from = readFrom
       one.rests = settled(record)
       if (one.rests) flying--
     }
@@ -87,17 +103,21 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     if (!worldChanged || recorded) return
     worldChanged = false
     try {
-      gpu.sendWorld()
+      gpu.sendWorld(origin)
     } catch (error) {
       if (!(error instanceof RangeError)) throw error
       unfit = error.message
     }
   }
+  const submittedBefore = (what: string) => {
+    if (recorded)
+      throw new Error(`${what}: a recorded step is not submitted. Submit it, then call submitted()`)
+  }
   const stopped = () => failed ?? unfit ?? unmet.values().next().value
 
   const driver = {
     name: DEBRIS_DRIVER,
-    /** The records every step writes (`DEBRIS_AT`, `DEBRIS_BODY_FLOATS`): what a host draws flying
+    /** The records every step writes (`DEBRIS_AT`, `DEBRIS_BODY_FLOATS`), from `origin()`: what a host draws flying
      *  debris from, on the same device, with no read. Between two steps it draws them between the
      *  previous pose and the pose. */
     records: gpu.bodies,
@@ -112,9 +132,10 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     },
     add(id: number, body: Body) {
       const slot = free.pop() ?? used++
-      writeDebris(records, slot, body)
+      const position = Array.from(body.position, (v, a) => v - origin[a])
+      writeDebris(records, slot, { ...body, position })
       gpu.write(slot, recordOf(slot).slice())
-      held.set(id, { slot, body, rests: body.asleep, since: reader.copies() })
+      held.set(id, { slot, body, rests: body.asleep, since: reader.copies(), from: origin })
       if (!body.asleep) flying++
     },
     remove(id: number) {
@@ -138,7 +159,7 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
       changeWorld()
       if (!gone) return
       for (const one of held.values()) {
-        if (one.rests && !touches(recordOf(one.slot), gone)) continue
+        if (one.rests && !touches(recordOf(one.slot), one.from, gone)) continue
         if (one.rests) flying++
         one.rests = false
         one.since = reader.copies()
@@ -152,8 +173,7 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
      */
     step(seconds: number, encoder?: GPUCommandEncoder) {
       if (!flying || stopped()) return
-      if (recorded && (!encoder || seconds !== stepOf.dt))
-        throw new Error('a recorded step is not submitted: submit it, then call submitted()')
+      if (!encoder || seconds !== stepOf.dt) submittedBefore('step')
       sendWorld()
       if (unfit) return
       if (stepOf.dt !== seconds || stepOf.count !== used) {
@@ -166,7 +186,7 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
         pass = into.beginComputePass({ label })
       gpu.encode(pass)
       pass.end()
-      if (++steps % READ_EVERY === 0) reader.copy(into, used)
+      if (++steps % READ_EVERY === 0 && reader.copy(into, used)) readFrom = origin
       recorded = true
       if (encoder) return
       device.queue.submit([into.finish()])
@@ -178,16 +198,34 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
       recorded = false
       reader.read()
     },
+    /**
+     * Measures every place on the GPU from `at`, in the world's whole metres, from now on: the records
+     * a host reads, and the static world. 32 bits hold a place to a tenth of a millimetre within a
+     * kilometre of the origin, to four millimetres at 50 km: a host moves it near its eye, as it goes.
+     * The GPU takes the move from each record in a submit of its own, and no triangle is sent again.
+     * `pose` and `state` stay in the world. Refused while a recorded step is not submitted.
+     */
+    setOrigin(at: ArrayLike<number>) {
+      const next = wholeMetres(at),
+        by = wholeMetres(next.map((v, a) => v - origin[a]))
+      if (!by.some(Boolean)) return
+      submittedBefore('setOrigin')
+      origin = next
+      worldChanged = true
+      if (used) gpu.shift(by, used)
+    },
+    origin: () => origin,
     pose(id: number): Pose {
-      const { slot, body, rests } = heldOf(id)
-      const { position, rotation } = rests ? stateAt(slot) : body
+      const one = heldOf(id)
+      const { body, rests } = one,
+        { position, rotation } = rests ? stateOf(one) : body
       return {
         position: [position[0], position[1], position[2]],
         rotation: [rotation[0], rotation[1], rotation[2], rotation[3]],
         exact: rests,
       }
     },
-    state: (id: number) => stateAt(heldOf(id).slot),
+    state: (id: number) => stateOf(heldOf(id)),
     dispose() {
       disposed = true
       held.clear()
@@ -195,11 +233,11 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
       gpu.dispose()
     },
   }
-  function stateAt(slot: number) {
+  function stateOf({ slot, from }: Held) {
     const record = recordOf(slot),
       field = (at: number, count: number) => Array.from(record.subarray(at, at + count))
     return {
-      position: field(DEBRIS_AT.position, 3),
+      position: field(DEBRIS_AT.position, 3).map((v, a) => v + from[a]),
       rotation: field(DEBRIS_AT.rotation, 4),
       linear: field(DEBRIS_AT.linear, 3),
       angular: field(DEBRIS_AT.angular, 3),

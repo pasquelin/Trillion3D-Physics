@@ -157,11 +157,14 @@ export function staticTree(piece: StaticPiece): StaticTree | undefined {
   return { nodes: nodeWords(built.nodes), triangles, centre, half }
 }
 
-/** The tree over `bodies`, built again as one comes or goes: it reads their boxes alone, no triangle.
+/** The tree over `bodies`, their places from `origin`, built again as one comes or goes: it reads their boxes alone, no triangle.
  *  With no body, it is one leaf that holds none, in a box nothing meets. */
-export function worldTree(bodies: readonly PlacedTree[]): WorldTree {
-  const bounds = new Float32Array(6 * bodies.length)
-  bodies.forEach(({ centre, half }, k) => {
+export function worldTree(bodies: readonly PlacedTree[], origin: readonly number[]): WorldTree {
+  const bounds = new Float32Array(6 * bodies.length),
+    // In doubles: the difference of two far places is as exact as they are.
+    places = bodies.map(({ centre }) => centre.map((v, a) => v - origin[a]))
+  bodies.forEach(({ half }, k) => {
+    const centre = places[k]
     for (let a = 0; a < 3; a++) {
       // Wider than its body by more than 32 bits round at this place.
       const wide = half[a] + 1e-3 + 1e-6 * Math.abs(centre[a])
@@ -175,8 +178,8 @@ export function worldTree(bodies: readonly PlacedTree[]): WorldTree {
   }
   const words = new ArrayBuffer(4 * STATIC_BODY_WORDS * Math.max(bodies.length, 1))
   order.forEach((item: number, k: number) => {
-    const { centre, firstNode, firstTriangle } = bodies[item]
-    new Float32Array(words).set(centre, STATIC_BODY_WORDS * k)
+    const { firstNode, firstTriangle } = bodies[item]
+    new Float32Array(words).set(places[item], STATIC_BODY_WORDS * k)
     new Uint32Array(words).set([firstNode, firstTriangle], STATIC_BODY_WORDS * k + 3)
   })
   return { nodes: nodeWords(nodes), bodies: words }

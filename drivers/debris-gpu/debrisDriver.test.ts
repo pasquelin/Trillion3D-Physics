@@ -2,31 +2,11 @@
 // what it says of a body in the air and at rest, and what it never waits for.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bodyFrom, type BodyOptions, type Shape } from '../../web/src/body.ts'
+import type { Shape } from '../../web/src/body.ts'
 import { STEP } from '../../web/src/settings.ts'
 import { createDebrisDriver } from './debrisDriver.ts'
+import { ball, floor, opened, steps, still } from './driverScene.fixture.ts'
 import { fakeDevice } from './fakeDevice.fixture.ts'
-
-const ball = (more: Partial<BodyOptions> = {}) =>
-  bodyFrom({
-    ...{ role: 'debris', shape: { type: 'sphere', radius: 0.2 }, position: [0, 1, 0] },
-    ...{ restitution: 0, ...more },
-  })
-const still = (shape: Shape, position = [0, -1, 0]) =>
-  bodyFrom({ motion: 'static', shape, position })
-const floor = still({ type: 'box', halfExtents: [5, 1, 5] })
-
-async function opened(capacity = 4) {
-  const gpu = fakeDevice()
-  return { gpu, driver: await createDebrisDriver({ device: gpu.device, capacity }) }
-}
-type Opened = Awaited<ReturnType<typeof opened>>
-async function steps({ gpu, driver }: Opened, count: number) {
-  for (let k = 0; k < count; k++) {
-    driver.step(STEP)
-    if (gpu.counts.reads) await gpu.land()
-  }
-}
 
 test('a body is where it started, not exact, until it is read at rest, then exactly there', async () => {
   const world = await opened(),
@@ -80,7 +60,7 @@ test('debris whose ground is taken away fall again, and those still borne sleep 
 })
 
 test('it refuses what it would do wrongly: a mesh, a body that meets others, one too many', async () => {
-  const { driver } = await opened(1)
+  const { driver } = await opened({ capacity: 1 })
   const mesh: Shape = { type: 'mesh', positions: [0, 0, 0, 0, 0, 1, 1, 0, 0], indices: [0, 1, 2] }
   assert.match(driver.serves(ball({ shape: mesh })) as string, /no contact for the shape "mesh"/)
   assert.match(driver.serves(ball({ role: 'prop' })) as string, /meets bodies that move/)

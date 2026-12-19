@@ -1,4 +1,10 @@
-import { DEBRIS_AT, DEBRIS_BODY_FLOATS, DEBRIS_STATE, DEBRIS_STEP_FLOATS } from './debrisLayout.ts'
+import {
+  DEBRIS_AT,
+  DEBRIS_BODY_FLOATS,
+  DEBRIS_STATE,
+  DEBRIS_STEP_AT,
+  DEBRIS_STEP_FLOATS,
+} from './debrisLayout.ts'
 import { DEBRIS_GROUP, DEBRIS_STEP_PROGRAM } from './debrisStepWgsl.ts'
 import { createStaticStore, mostBytes } from './staticStore.ts'
 
@@ -32,45 +38,66 @@ export async function createDebrisGpu(device: GPUDevice, capacity: number) {
   const refusal = debrisRefusal(device, capacity)
   if (refusal) throw new RangeError(refusal)
   const label = 'Trillion3D debris'
-  const pipeline = await device.createComputePipelineAsync({
-    label,
-    layout: 'auto',
-    compute: {
-      module: device.createShaderModule({ label, code: DEBRIS_STEP_PROGRAM }),
-      entryPoint: 'stepDebris',
-    },
-  })
+  const module = device.createShaderModule({ label, code: DEBRIS_STEP_PROGRAM })
+  const [pipeline, shifting] = await Promise.all(
+    ['stepDebris', 'shiftDebris'].map((entryPoint) =>
+      device.createComputePipelineAsync({ label, layout: 'auto', compute: { module, entryPoint } }),
+    ),
+  )
   const { STORAGE, UNIFORM, COPY_DST, COPY_SRC } = GPUBufferUsage
   const made = (what: string, size: number, usage: number) =>
     device.createBuffer({ label: `${label} ${what}`, size, usage: usage | COPY_DST })
   const step = made('step', 4 * DEBRIS_STEP_FLOATS, UNIFORM),
     bodies = made('bodies', 4 * DEBRIS_BODY_FLOATS * capacity, STORAGE | COPY_SRC)
   const statics = createStaticStore(device)
+  const entry = (buffer: GPUBuffer, binding: number) => ({ binding, resource: { buffer } })
+  const shiftGroup = device.createBindGroup({
+      ...{ label, layout: shifting.getBindGroupLayout(0) },
+      entries: [entry(step, 0), entry(bodies, 3)],
+    }),
+    words = new Float32Array(DEBRIS_STEP_FLOATS)
   let group: GPUBindGroup,
     groups = 0
+  /** Sends the step's parameters, for the first `count` records. */
+  function sendStep(count: number) {
+    words[DEBRIS_STEP_AT.count] = count
+    groups = Math.ceil(count / DEBRIS_GROUP)
+    device.queue.writeBuffer(step, 0, words)
+  }
   return {
     /** The bodies' records (`DEBRIS_AT`), as the last step left them: a host draws from them. */
     bodies,
     /** The static bodies: what is added or taken out is met from the next `sendWorld`. */
     statics,
-    /** Sends the static world to the next steps. A `RangeError` where the device has no room. */
-    sendWorld() {
-      statics.send()
+    /** Sends the static world to the next steps, its places from `origin`. A `RangeError` where the
+     *  device has no room. */
+    sendWorld(origin: readonly number[]) {
+      statics.send(origin)
       const { nodes, triangles, worldNodes, bodies: staticBodies } = statics.buffers()
       group = device.createBindGroup({
         label,
         layout: pipeline.getBindGroupLayout(0),
-        entries: [step, nodes, triangles, bodies, worldNodes, staticBodies].map(
-          (buffer, binding) => ({ binding, resource: { buffer } }),
-        ),
+        entries: [step, nodes, triangles, bodies, worldNodes, staticBodies].map(entry),
       })
     },
     /** What the next steps read: their constants, and the first `count` records. */
     setStep({ gravity, dt, bounceFrom, slop }: DebrisWorldStep, count: number) {
-      const words = new Float32Array(DEBRIS_STEP_FLOATS)
-      words.set([gravity[0], gravity[1], gravity[2], dt, count, bounceFrom, slop])
-      device.queue.writeBuffer(step, 0, words)
-      groups = Math.ceil(count / DEBRIS_GROUP)
+      words.set([gravity[0], gravity[1], gravity[2], dt])
+      words[DEBRIS_STEP_AT.bounceFrom] = bounceFrom
+      words[DEBRIS_STEP_AT.slop] = slop
+      sendStep(count)
+    },
+    /** Takes `by` from the place of the first `count` records, in a submit of its own. */
+    shift(by: readonly number[], count: number) {
+      words.set(by, DEBRIS_STEP_AT.shift)
+      sendStep(count)
+      const encoder = device.createCommandEncoder({ label }),
+        pass = encoder.beginComputePass({ label })
+      pass.setPipeline(shifting)
+      pass.setBindGroup(0, shiftGroup)
+      pass.dispatchWorkgroups(groups)
+      pass.end()
+      device.queue.submit([encoder.finish()])
     },
     /** Sends `records` (`writeDebris`) from record `slot` on. */
     write(slot: number, records: Float32Array<ArrayBuffer>) {

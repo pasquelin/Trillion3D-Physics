@@ -1,4 +1,4 @@
-struct DebrisStep{gravity:vec3f,dt:f32,count:f32,bounceFrom:f32,slop:f32,pad:f32,}
+struct DebrisStep{gravity:vec3f,dt:f32,count:f32,bounceFrom:f32,slop:f32,pad:f32,shift:vec3f,}
 struct DebrisBody{position:vec4f,rotation:vec4f,linear:vec4f,angular:vec4f,half:vec4f,inertia:vec4f,matter:vec4f,at:vec4f,facing:vec4f,previousPosition:vec4f,previousRotation:vec4f,}
 struct StaticNode{low:vec3f,a:u32,high:vec3f,b:u32,}
 struct StaticTriangle{a:vec4f,b:vec4f,c:vec4f,}
@@ -423,4 +423,13 @@ fn stepBody(index:u32){
 
 @compute @workgroup_size(64) fn stepDebris(@builtin(global_invocation_id) id:vec3u){
  if(id.x<u32(step.count)){stepBody(id.x);}
+}
+
+// The origin moved by `step.shift`: the places each body holds are from the new one.
+@compute @workgroup_size(64) fn shiftDebris(@builtin(global_invocation_id) id:vec3u){
+ if(id.x>=u32(step.count)){return;}
+ let by=vec4f(step.shift,0.0);
+ bodies[id.x].position-=by;
+ bodies[id.x].at-=by;
+ bodies[id.x].previousPosition-=by;
 }
