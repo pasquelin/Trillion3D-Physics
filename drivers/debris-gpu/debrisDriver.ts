@@ -5,10 +5,17 @@ import { from, numbers, unit } from '../../web/src/check.ts'
 import type { Driver, Pose } from '../../web/src/driver.ts'
 import { GRAVITY, PENETRATION_SLOP, RESTITUTION_THRESHOLD } from '../../web/src/settings.ts'
 import { createDebrisGpu } from './debrisGpu.ts'
-import { DEBRIS_AT, DEBRIS_BODY_FLOATS, DEBRIS_STATE } from './debrisLayout.ts'
+import {
+  DEBRIS_AT,
+  DEBRIS_BODY_FLOATS,
+  DEBRIS_STATE,
+  STATIC_NODE_WORDS,
+  STATIC_TRIANGLE_FLOATS,
+} from './debrisLayout.ts'
 import { createDebrisReader } from './debrisReader.ts'
 import { debrisShape, steady, touches, writeDebris } from './debrisRecord.ts'
 import { staticTriangles } from './staticTriangles.ts'
+import { staticTree, type StaticTree } from './staticWorld.ts'
 
 export const DEBRIS_DRIVER = 'debris-gpu'
 
@@ -45,6 +52,15 @@ function wholeMetres(at: ArrayLike<number>): readonly number[] {
   if (out.length !== 3 || !out.every((v) => Number.isInteger(v) && Math.fround(v) === v))
     throw new RangeError(`the origin ${out} is not three whole numbers of metres`)
   return out
+}
+
+/** `tree` if its buffers hold whole nodes and whole triangles: one already transferred holds none. */
+function wholeTree(tree: StaticTree): StaticTree {
+  const nodes = tree.nodes.byteLength / (4 * STATIC_NODE_WORDS),
+    triangles = tree.triangles.length / STATIC_TRIANGLE_FLOATS
+  if (!(nodes && triangles) || !Number.isInteger(nodes) || !Number.isInteger(triangles))
+    throw new RangeError(`a static tree of ${nodes} nodes and ${triangles} triangles is not whole`)
+  return tree
 }
 
 export async function createDebrisDriver(options: DebrisDriverOptions) {
@@ -166,8 +182,17 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     },
     addStatic(id: number, { shape, position, rotation, friction, restitution }: Body) {
       const triangles = staticTriangles(shape)
-      if (typeof triangles === 'string') unmet.set(id, triangles)
-      else gpu.statics.add(id, { triangles, position, rotation, friction, restitution })
+      if (typeof triangles === 'string') {
+        unmet.set(id, triangles)
+        return changeWorld()
+      }
+      const tree = staticTree({ triangles, position, rotation, friction, restitution })
+      if (tree) driver.addStaticTree(id, tree)
+    },
+    /** A static body whose tree is built already (`staticTree`), on another thread for one: its
+     *  buffers are the driver's from here on. `removeStatic` takes it out. */
+    addStaticTree(id: number, tree: StaticTree) {
+      gpu.statics.add(id, wholeTree(tree))
       changeWorld()
     },
     /** What rested may have rested on it: a body in reach of its box is awake again, and sleeps where

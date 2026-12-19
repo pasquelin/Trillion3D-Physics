@@ -105,6 +105,8 @@ The static world is a tree of two levels. Each node holds a box:
 
 - **The body's tree:** one for each static body, over its triangles. It counts its nodes and its
   triangles from its own first, so it is written once, wherever it lies in the buffers.
+  `addStatic` builds it. `addStaticTree` takes one built before, in a worker for example
+  ([web.md](web.md#a-static-tree-built-in-a-worker)).
 - **The world's tree:** one small tree over the static bodies.
 - A static body added or removed rewrites that body's tree and the small tree. No other body is sent again.
 - A tree is at most 31 edges deep. A walk holds 64 nodes at most: 32 of the world's tree, 32 of a body's.

@@ -2,11 +2,14 @@
 // what it says of a body in the air and at rest, and what it never waits for.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import type { Shape } from '../../web/src/body.ts'
 import { STEP } from '../../web/src/settings.ts'
-import { createDebrisDriver } from './debrisDriver.ts'
+import { createDebrisDriver, type DebrisDriver } from './debrisDriver.ts'
 import { ball, floor, opened, steps, still } from './driverScene.fixture.ts'
 import { fakeDevice } from './fakeDevice.fixture.ts'
+import { staticTriangles, type Triangles } from './staticTriangles.ts'
+import { staticTree } from './staticWorld.ts'
 
 test('a body is where it started, not exact, until it is read at rest, then exactly there', async () => {
   const world = await opened(),
@@ -137,6 +140,45 @@ test('a static body that comes or goes sends its own words and the small tree, n
   assert.ok(sent(() => driver.removeStatic(200)) <= most)
   // Neither was near the body at rest: it was not awakened.
   assert.equal(driver.pose(1).exact, true)
+})
+
+test('a static body whose tree came from another thread is met as one built here', async () => {
+  const block: Shape = { type: 'box', halfExtents: [5, 1, 5] }
+  const { position, rotation, friction, restitution } = still(block)
+  const triangles = staticTriangles(block) as Triangles
+  const built = staticTree({ triangles, position, rotation, friction, restitution })!
+  const tree = structuredClone(built, { transfer: [built.nodes, built.triangles.buffer] })
+  const rests = async (add: (driver: DebrisDriver) => void) => {
+    const { driver, gpu } = await opened()
+    driver.add(1, ball())
+    add(driver)
+    await steps({ driver, gpu }, 120)
+    return { driver, pose: driver.pose(1) }
+  }
+  const { driver, pose } = await rests((driver) => driver.addStaticTree(7, tree)),
+    here = await rests((driver) => driver.addStatic(7, still(block)))
+  assert.equal(pose.exact, true)
+  assert.deepEqual(pose, here.pose)
+  driver.removeStatic(7)
+  assert.equal(driver.pose(1).exact, false, 'its ground is gone')
+  assert.throws(() => driver.addStaticTree(8, built), /0 nodes and 0 triangles is not whole/)
+})
+
+/** The files `entry` runs, through its imports of values. */
+async function filesOf(entry: URL, seen = new Set<string>()) {
+  if (seen.has(entry.pathname)) return seen
+  seen.add(entry.pathname)
+  const text = await readFile(entry, 'utf8')
+  for (const [, at] of text.matchAll(/^(?:import|export) (?!type\b)[^']*from '([^']+)'/gm))
+    await filesOf(new URL(at, entry), seen)
+  return seen
+}
+
+test('the entry of a worker runs no WebGPU code', async () => {
+  const files = [...(await filesOf(new URL('./worker.ts', import.meta.url)))]
+  assert.ok(files.length > 2)
+  for (const file of files)
+    assert.doesNotMatch(await readFile(file, 'utf8'), /GPUDevice|GPUBufferUsage|createBuffer/, file)
 })
 
 test('a static world the device has no room for stops the driver until it is smaller', async () => {

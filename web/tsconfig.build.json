@@ -7,5 +7,5 @@
     "rootDir": "..",
     "outDir": "build"
   },
-  "include": ["src", "../drivers/debris-gpu/index.ts"]
+  "include": ["src", "../drivers/debris-gpu/index.ts", "../drivers/debris-gpu/worker.ts"]
 }

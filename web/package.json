@@ -25,6 +25,10 @@
       "types": "./build/drivers/debris-gpu/index.d.ts",
       "default": "./build/drivers/debris-gpu/index.js"
     },
+    "./debris-gpu/worker": {
+      "types": "./build/drivers/debris-gpu/worker.d.ts",
+      "default": "./build/drivers/debris-gpu/worker.js"
+    },
     "./joltPhysics.wasm": "./build/joltPhysics.wasm"
   },
   "files": ["build"],
