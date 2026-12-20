@@ -5,12 +5,20 @@ WebAssembly module, and debris on the host's GPU when the host gives a device.
 
 **State today:**
 
-- The package is not published on npm. Build it from a clone.
+- Install the package from npm with `npm install trillion3d-physics`. Or build it from a clone.
 - The facade handles the roles `prop` and `debris`. Other roles are refused ([roles.md](roles.md)).
 - Jolt runs on the calling thread. The package does not start a worker.
 - The Trillion3D web engine has loaded the package in Chrome, GPU debris included. The built npm
   package has not yet been loaded alone in a browser. The GPU proof passes from this repository, in
   Node on an Apple M2 Max.
+
+## Install
+
+```sh
+npm install trillion3d-physics
+```
+
+It needs Node 22.18 or newer. To change the library, build it from a clone instead.
 
 ## Build
 
