@@ -73,9 +73,11 @@ export function createStaticStore(device: GPUDevice) {
     Object.assign(one, { firstNode, firstTriangle, words: undefined })
   }
 
-  return {
-    /** Adds a static body by its own tree (`staticTree`), kept until `send` writes it. */
+  const store = {
+    /** Adds a static body by its own tree (`staticTree`), kept until `send` writes it. One of the same
+     *  id goes first. */
     add(id: number, words: StaticTree) {
+      store.remove(id)
       kept.set(id, {
         ...{ centre: words.centre, half: words.half, firstNode: 0, firstTriangle: 0, words },
         ...countsOf(words),
@@ -111,4 +113,5 @@ export function createStaticStore(device: GPUDevice) {
       for (const one of [nodes, triangles, worldNodes, bodies]) one.buffer().destroy()
     },
   }
+  return store
 }

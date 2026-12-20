@@ -3,6 +3,7 @@
 import type { Body } from '../../web/src/body.ts'
 import { from, numbers, unit } from '../../web/src/check.ts'
 import type { Driver, Pose } from '../../web/src/driver.ts'
+import { stopsDebris } from '../../web/src/filter.ts'
 import { GRAVITY, PENETRATION_SLOP, RESTITUTION_THRESHOLD } from '../../web/src/settings.ts'
 import { createDebrisGpu } from './debrisGpu.ts'
 import { DEBRIS_AT, DEBRIS_BODY_FLOATS, DEBRIS_STATE } from './debrisLayout.ts'
@@ -21,6 +22,7 @@ export type DebrisDriverOptions = {
   device: GPUDevice
   /** The most debris at once, 16384 by default: 176 bytes each on the GPU, twice. */
   capacity?: number
+  /** Live: read again as the view or the origin moves. */
   gravity?: ArrayLike<number>
   /** Where the records are measured from at first, in whole metres: the world's origin by default. */
   origin?: ArrayLike<number>
@@ -36,6 +38,8 @@ type Held = {
   since: number
   /** What its record is measured from: the origin as it was written or read. */
   from: readonly number[]
+  /** The time simulated when it was, s. */
+  when: number
 }
 
 export type DebrisDriver = Awaited<ReturnType<typeof createDebrisDriver>>
@@ -56,18 +60,35 @@ function wholeTree(tree: StaticTree): StaticTree {
   return tree
 }
 
+/** Why `device` is lost, once it is. Apart from the driver: the device lives on after it, and what it
+ *  holds must not hold the driver's memory. */
+function lossOf(device: GPUDevice) {
+  const loss: { reason?: string } = {}
+  device.lost.then(({ message }) => {
+    loss.reason = `the GPU device was lost${message && `: ${message}`}`
+  })
+  return loss
+}
+
 export async function createDebrisDriver(options: DebrisDriverOptions) {
   const { device, capacity = 16384, gravity = GRAVITY } = options
+  numbers('gravity', gravity, 3)
   const gpu = await createDebrisGpu(device, capacity)
   /** The last records known, a body's start until one is read. */
   const records = new Float32Array(DEBRIS_BODY_FLOATS * capacity),
     held = new Map<number, Held>(),
     free: number[] = [],
+    /** Those to wake with the next static world sent: never before it, or a step recorded and not
+     *  submitted would have them sleep again on the ground they lose. */
+    waking = new Set<Held>(),
     /** The static bodies the step cannot meet, and why. */
     unmet = new Map<number, string>()
   let used = 0,
     flying = 0,
     steps = 0,
+    /** The time simulated, s, and what it was as the read under way was asked. */
+    clock = 0,
+    readClock = 0,
     worldChanged = true,
     stepOf = { dt: 0, count: 0 },
     /** Where the world is seen from: everywhere at first. */
@@ -84,13 +105,10 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     /** The origin as the read under way was asked. */
     readFrom = origin,
     disposed = false,
-    failed: string | undefined,
     /** Why the device takes no static world such as this one. */
     unfit: string | undefined
 
-  device.lost.then(({ message }) => {
-    failed = `the GPU device was lost${message && `: ${message}`}`
-  })
+  const loss = lossOf(device)
   const recordOf = (slot: number) =>
     records.subarray(DEBRIS_BODY_FLOATS * slot, DEBRIS_BODY_FLOATS * (slot + 1))
   const reader = createDebrisReader(device, gpu.bodies, (read, copy) => {
@@ -99,13 +117,14 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     for (const one of held.values()) {
       const at = DEBRIS_BODY_FLOATS * one.slot
       if (one.rests) continue
-      if (one.since >= copy) {
+      if (one.since >= copy || waking.has(one)) {
         moving = true
         continue
       }
       const record = recordOf(one.slot)
       record.set(read.subarray(at, at + DEBRIS_BODY_FLOATS))
       one.from = readFrom
+      one.when = readClock
       const stays = steady(record)
       one.rests = stays && record[DEBRIS_AT.state] === DEBRIS_STATE.asleep
       if (one.rests) flying--
@@ -130,6 +149,11 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     worldChanged = false
     try {
       gpu.sendWorld(origin)
+      for (const one of waking) {
+        gpu.wake(one.slot)
+        one.since = reader.copies()
+      }
+      waking.clear()
     } catch (error) {
       if (!(error instanceof RangeError)) throw error
       unfit = error.message
@@ -139,7 +163,15 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     if (recorded)
       throw new Error(`${what}: a recorded step is not submitted. Submit it, then call submitted()`)
   }
-  const stopped = () => failed ?? unfit ?? unmet.values().next().value
+  /** The farthest a body may have gone since its record was written: at its speed, and falling. */
+  function goneSince({ slot, when }: Held) {
+    const late = clock - when,
+      at = DEBRIS_BODY_FLOATS * slot,
+      speed = Math.hypot(...records.subarray(at + DEBRIS_AT.linear, at + DEBRIS_AT.linear + 3))
+    const pull = Math.hypot(gravity[0], gravity[1], gravity[2])
+    return late * (speed + pull * Math.abs(records[at + DEBRIS_AT.gravityScale]) * late)
+  }
+  const stopped = () => loss.reason ?? unfit ?? unmet.values().next().value
 
   const driver = {
     name: DEBRIS_DRIVER,
@@ -152,6 +184,8 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     stopped,
     serves(body: Body) {
       if (body.meets !== 'static') return `a ${body.role} meets bodies that move`
+      if (body.contacts) return 'it tells no contact'
+      if (body.continuous) return 'it sweeps no body along its move'
       if (!debrisShape(body.shape)) return `it has no contact for the shape "${body.shape.type}"`
       if (held.size === capacity) return `its ${capacity} places are taken`
       return true
@@ -161,19 +195,26 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
       const position = Array.from(body.position, (v, a) => v - origin[a])
       writeDebris(records, slot, { ...body, position })
       gpu.write(slot, recordOf(slot))
-      held.set(id, { slot, body, rests: body.asleep, since: reader.copies(), from: origin })
+      const since = reader.copies()
+      held.set(id, { slot, body, rests: body.asleep, since, from: origin, when: clock })
       if (body.asleep) return
       flying++
       idle = false
     },
     remove(id: number) {
-      const { slot, rests } = heldOf(id)
+      const one = heldOf(id),
+        { slot, rests } = one
       held.delete(id)
+      waking.delete(one)
       free.push(slot)
       if (!rests) flying--
       gpu.write(slot, recordOf(slot).fill(0))
     },
-    addStatic(id: number, { shape, position, rotation, friction, restitution }: Body) {
+    /** A static body debris stop on; one they pass through is left out, and none is met any more once
+     *  the device is lost. */
+    addStatic(id: number, body: Body) {
+      if (loss.reason || !stopsDebris(body)) return
+      const { shape, position, rotation, friction, restitution } = body
       const triangles = staticTriangles(shape)
       if (typeof triangles === 'string') {
         unmet.set(id, triangles)
@@ -185,23 +226,26 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
     /** A static body whose tree is built already (`staticTree`), on another thread for one: its
      *  buffers are the driver's from here on. `removeStatic` takes it out. */
     addStaticTree(id: number, tree: StaticTree) {
+      if (loss.reason) return
       gpu.statics.add(id, wholeTree(tree))
       changeWorld()
     },
     /** What rested may have rested on it: a body in reach of its box is awake again, and sleeps where
-     *  it still stands. One not yet read at rest may be anywhere: it is awake too. */
+     *  it still stands. One not yet read at rest is in reach by how far it may have gone since. */
     removeStatic(id: number) {
       const gone = gpu.statics.remove(id)
       if (!gone && !unmet.delete(id)) return
       changeWorld()
       if (!gone) return
       for (const one of held.values()) {
-        if (one.rests && !touches(recordOf(one.slot), one.from, gone)) continue
+        const record = recordOf(one.slot)
+        if (!touches(record, one.from, gone, one.rests ? 0 : goneSince(one))) continue
         if (one.rests) flying++
         one.rests = false
-        one.since = reader.copies()
+        // Told so as well: a driver that stops now gives its bodies to the next by these records.
+        record[DEBRIS_AT.state] = DEBRIS_STATE.awake
+        waking.add(one)
         idle = false
-        gpu.wake(one.slot)
       }
     },
     /**
@@ -226,7 +270,11 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
         pass = into.beginComputePass({ label })
       gpu.encode(pass)
       pass.end()
-      if (++steps % READ_EVERY === 0 && reader.copy(into, used)) readFrom = origin
+      clock += seconds
+      if (++steps % READ_EVERY === 0 && reader.copy(into, used)) {
+        readFrom = origin
+        readClock = clock
+      }
       recorded = true
       if (encoder) return
       device.queue.submit([into.finish()])

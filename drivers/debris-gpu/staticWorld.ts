@@ -63,21 +63,32 @@ function cornersOf({ triangles: { positions, indices }, position, rotation }: St
   const corners = new Float32Array(3 * indices.length)
   for (let k = 0; k < corners.length; k++)
     corners[k] = points[3 * indices[Math.floor(k / 3)] + (k % 3)] - centre[k % 3]
-  return { corners, centre, half }
+  return { ...facesOf(corners), centre, half }
 }
 
-/** The unit normals of the triangles `corners` holds, zero for one of no area. */
-function normalsOf(corners: Float32Array) {
-  const normals = new Float32Array(corners.length / 3)
-  for (let t = 0; 9 * t < corners.length; t++) {
-    const c = corners.subarray(9 * t, 9 * t + 9)
+/** Twice the area under which 32 bits lose a triangle's normal, m², and the same over its two sides,
+ *  the sine between them, under which they give its plane no sure one. */
+const NO_AREA = 1e-12,
+  NO_ANGLE = 1e-6
+
+/** The triangles `all` holds but those of no area, which would make an edge shared with them one
+ *  inside a surface; and their unit normals. */
+function facesOf(all: Float32Array) {
+  const corners = new Float32Array(all.length),
+    normals = new Float32Array(all.length / 3)
+  let count = 0
+  for (let t = 0; 9 * t < all.length; t++) {
+    const c = all.subarray(9 * t, 9 * t + 9)
     const [ux, uy, uz] = [c[3] - c[0], c[4] - c[1], c[5] - c[2]],
       [vx, vy, vz] = [c[6] - c[0], c[7] - c[1], c[8] - c[2]]
     const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx],
       length = Math.hypot(n[0], n[1], n[2])
-    if (length > 0) normals.set([n[0] / length, n[1] / length, n[2] / length], 3 * t)
+    const sides = Math.hypot(ux, uy, uz) * Math.hypot(vx, vy, vz)
+    if (!(length > NO_AREA && length > NO_ANGLE * sides)) continue
+    corners.set(c, 9 * count)
+    normals.set([n[0] / length, n[1] / length, n[2] / length], 3 * count++)
   }
-  return normals
+  return { corners: corners.slice(0, 9 * count), normals: normals.slice(0, 3 * count) }
 }
 
 /** The number of each corner's place: two corners at the same place have the same one. */
@@ -163,26 +174,20 @@ function nodeWords(nodes: readonly BinaryTreeNode[]) {
  * nothing of where the body is, nor of the rest of the world: no change elsewhere writes them again.
  */
 export function staticTree(piece: StaticPiece): StaticTree | undefined {
-  const { corners, centre, half } = cornersOf(piece),
-    normals = normalsOf(corners),
+  const { corners, normals, centre, half } = cornersOf(piece),
     edges = activeEdges(corners, normals)
-  const kept = Array.from(edges.keys()).filter(
-    (t) => normals[3 * t] || normals[3 * t + 1] || normals[3 * t + 2],
-  )
-  const bounds = new Float32Array(6 * kept.length)
-  kept.forEach((t, k) => {
+  const bounds = new Float32Array(6 * edges.length)
+  for (let t = 0; t < edges.length; t++)
     for (let a = 0; a < 3; a++) {
       const values = [corners[9 * t + a], corners[9 * t + 3 + a], corners[9 * t + 6 + a]]
-      bounds[6 * k + a] = Math.min(...values)
-      bounds[6 * k + 3 + a] = Math.max(...values)
+      bounds[6 * t + a] = Math.min(...values)
+      bounds[6 * t + 3 + a] = Math.max(...values)
     }
-  })
   const built = binaryTreeOf(itemsOf(bounds))
   if (!built) return undefined
-  const triangles = new Float32Array(STATIC_TRIANGLE_FLOATS * kept.length)
-  built.order.forEach((item, k) => {
-    const t = kept[item],
-      fourth = [piece.friction, piece.restitution, edges[t]]
+  const triangles = new Float32Array(STATIC_TRIANGLE_FLOATS * edges.length)
+  built.order.forEach((t, k) => {
+    const fourth = [piece.friction, piece.restitution, edges[t]]
     for (let c = 0; c < 3; c++) {
       const at = STATIC_TRIANGLE_FLOATS * k + 4 * c
       triangles.set(corners.subarray(9 * t + 3 * c, 9 * t + 3 * c + 3), at)

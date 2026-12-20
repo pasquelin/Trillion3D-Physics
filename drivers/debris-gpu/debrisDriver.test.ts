@@ -62,6 +62,90 @@ test('debris whose ground is taken away fall again, and those still borne sleep 
   assert.ok(driver.state(1).position[1] < -1)
 })
 
+test('debris whose ground is taken away fall though a wall still touches them', async () => {
+  const world = await opened(),
+    { driver } = world
+  driver.addStatic(8, floor)
+  driver.addStatic(9, still({ type: 'box', halfExtents: [1, 5, 1] }, [1.205, 0, 0]))
+  driver.add(1, ball({ position: [0, 0.2, 0] }))
+  await steps(world, 60)
+  assert.equal(driver.pose(1).exact, true)
+  driver.removeStatic(8)
+  await steps(world, 60)
+  assert.ok(driver.state(1).position[1] < -1, `${driver.state(1).position}`)
+})
+
+test('ground taken away between a step recorded and its submit is missed all the same', async () => {
+  const world = await opened(),
+    { driver, gpu } = world
+  driver.addStatic(8, floor)
+  driver.add(1, ball({ position: [0, 0.2, 0] }))
+  driver.add(2, ball({ position: [2, 1, 0] }))
+  for (let k = 0; k < 35; k++) driver.step(STEP)
+  const encoder = gpu.device.createCommandEncoder()
+  for (let k = 0; k < 40; k++) driver.step(STEP, encoder)
+  driver.removeStatic(8)
+  gpu.device.queue.submit([encoder.finish()])
+  driver.submitted()
+  await steps(world, 60)
+  for (const id of [1, 2])
+    assert.ok(driver.state(id).position[1] < -1, `${id}: ${driver.state(id).position}`)
+})
+
+test('a static body taken away out of reach of a flying one sends it nothing', async () => {
+  const world = await opened(),
+    { driver, gpu } = world
+  driver.addStatic(8, still({ type: 'box', halfExtents: [1, 1, 1] }, [500, 0, 0]))
+  driver.add(1, ball({ position: [0, 50, 0] }))
+  await steps(world, 20)
+  // The same change of the static world, with and without a body in reach of what goes.
+  const sent = async (id: number) => {
+    const { writes } = gpu.counts
+    driver.removeStatic(id)
+    await steps(world, 1)
+    return gpu.counts.writes - writes
+  }
+  const far = await sent(8)
+  driver.addStatic(9, still({ type: 'box', halfExtents: [1, 1, 1] }, [0, 48, 0]))
+  await steps(world, 1)
+  assert.equal((await sent(9)) - far, 2)
+})
+
+test('a body whose ground goes is told awake, for the driver it may go on in', async () => {
+  const world = await opened(),
+    { driver } = world
+  driver.addStatic(8, floor)
+  driver.add(1, ball({ position: [0, 0.2, 0] }))
+  await steps(world, 60)
+  assert.equal(driver.state(1).asleep, true)
+  driver.removeStatic(8)
+  assert.equal(driver.state(1).asleep, false)
+})
+
+test('a gravity the host writes pulls the debris from the next move of the view', async () => {
+  const gravity = [0, 0, 0],
+    world = await opened({ gravity }),
+    { driver } = world
+  driver.add(1, ball())
+  await steps(world, 30)
+  gravity[1] = 10
+  driver.setView([0, 0, 0], [0, 0, 1], 0, 0)
+  await steps(world, 60)
+  assert.ok(driver.state(1).position[1] > 2)
+})
+
+test('debris pass through a static body that senses, or that stops nothing that moves', async () => {
+  const world = await opened(),
+    { driver } = world
+  driver.addStatic(8, { ...floor, sensor: true })
+  driver.add(1, ball())
+  await steps(world, 90)
+  assert.ok(driver.state(1).position[1] < -1)
+  assert.equal(driver.serves(ball({ contacts: true })), 'it tells no contact')
+  assert.equal(driver.serves(ball({ continuous: true })), 'it sweeps no body along its move')
+  await assert.rejects(opened({ gravity: [0, -9.8] }), /gravity is not 3 finite numbers/)
+})
+
 test('it refuses what it would do wrongly: a mesh, a body that meets others, one too many', async () => {
   const { driver } = await opened({ capacity: 1 })
   const mesh: Shape = { type: 'mesh', positions: [0, 0, 0, 0, 0, 1, 1, 0, 0], indices: [0, 1, 2] }
