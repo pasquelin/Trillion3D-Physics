@@ -5,9 +5,9 @@
 - **One physics for the web and the native engine.** The same sources, the same Jolt and the same
   word layouts build the web module and the native library.
 - **One call per step.** Commands, poses and events cross the boundary as batched words
-  (`src/binding.h`); no per-object wrapper.
+  (`drivers/jolt/world/binding.h`); no per-object wrapper.
 - **Work follows what is seen.** A dynamic body beyond the view's range is frozen, a decorative one
-  simulated only in view (`src/report.cpp`): the cost of a step is bounded by the view, not by the
+  simulated only in view (`drivers/jolt/world/report.cpp`): the cost of a step is bounded by the view, not by the
   world.
 - **Jolt is the solver.** Its engine, constraints, vehicles, soft bodies and ragdolls are used
   through its public API and never rewritten; what this repository adds is said in the README.
@@ -48,7 +48,7 @@ of git (`build/`).
   (`PHYSICS_LAYOUT_VERSION`).
 - Generic code: no scene names, no constant tuned on one scene; every value derives from what the
   body carries, or is declared.
-- `CMakeLists.txt`, `cook/*.cpp` and `src/*.h` are checked out with LF line ends on every host: the
+- `CMakeLists.txt`, `cook/*.cpp` and `drivers/jolt/**/*.h` are checked out with LF line ends on every host: the
   engine's compiler hashes them into its cache keys.
 - Personal tools, prompts and settings stay untracked; nothing in the workflow requires one.
 
