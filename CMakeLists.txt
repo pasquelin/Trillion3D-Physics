@@ -56,6 +56,11 @@ set(JPH_USE_VK OFF CACHE BOOL "" FORCE)
 set(JPH_USE_MTL OFF CACHE BOOL "" FORCE)
 set(JPH_USE_CPU_COMPUTE OFF CACHE BOOL "" FORCE)
 add_subdirectory(JoltPhysics/Build Jolt)
+if (MSVC)
+  # Under Jolt's own `/fp:fast`, MSVC 14.52 turns the `-0.0f` of its sign masks into `0.0f`, and its
+  # rotations are wrong (JoltPhysics #2222, after the pinned commit). The last `/fp` given wins.
+  target_compile_options(Jolt PRIVATE /fp:precise)
+endif ()
 
 if (COOK)
   add_library(joltCook STATIC cook/cook.cpp)
