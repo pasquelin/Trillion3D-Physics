@@ -106,7 +106,7 @@ test('a static body taken away out of reach of a flying one sends it nothing', a
     return gpu.counts.writes - writes
   }
   const far = await sent(8)
-  driver.addStatic(9, still({ type: 'box', halfExtents: [1, 1, 1] }, [0, 48, 0]))
+  driver.addStatic(9, still({ type: 'box', halfExtents: [1, 1, 1] }, [0, 48.5, 0]))
   await steps(world, 1)
   assert.equal((await sent(9)) - far, 2)
 })
