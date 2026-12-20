@@ -398,7 +398,7 @@ pub fn listen(physics: &mut Physics) -> Result<(), Error> {
   is the body added first.
 - `impulse` is in N·s. Jolt estimates it before the step solves the contact. It is 0 when `passes`
   is `true`.
-- `point` is a place where the two bodies touch, in metres.
+- `point` is a place where the two bodies touch, in metres. It lies on the surface of one of the two.
 - `passes` is `true` when the two bodies go through each other: one is a sensor, or they sense each
   other.
 - A sensor stops nothing and nothing stops it. It tells what it overlaps, dynamic or kinematic
@@ -536,6 +536,7 @@ pub fn hang(physics: &mut Physics, door: BodyId, post: BodyId) -> Result<(), Err
 - `Motor { drive, max_force }`. `Drive::Velocity` drives to a speed (rad/s or m/s).
   `Drive::Position` holds a place (rad or m). Both are for `a` as seen from `b`.
 - A `Drive::Position` target of a hinge is within a half turn.
+- A `Drive::Position` motor is a soft spring: a body far from its hinge swings before it settles.
 - `max_force` is in N·m for a hinge and N for a slider. With `None`, the motor has no bound.
 - `collide: true` lets the two bodies stop each other. With `false`, they go through each other.
 - `add_joint` answers a `JointId`, never given twice. A joint goes with a body that you remove.

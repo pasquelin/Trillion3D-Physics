@@ -92,7 +92,10 @@ const ball = physics.add({ shape: { type: 'sphere', radius: 0.3 }, position: [0,
 | `sensor` | the body stops nothing and nothing stops it | `false` |
 | `filter` | what the body stops and senses ([below](#collision-filters)) | every body stops every other |
 
-A `mesh` is never dynamic. A `heightField` is static. The package copies every shape: a later write to
+A `mesh` is never dynamic. A `heightField` is static. It has 3 samples a side at least, a width
+and a depth scale above 0, and a height scale of 0 or more.
+
+The package copies every shape: a later write to
 your arrays moves nothing. A bad field throws a `RangeError` that names the field.
 
 `physics.remove(id)` takes a body out. An unknown id throws a `RangeError`.
@@ -223,7 +226,7 @@ for (const contact of physics.contacts()) {
   `a` is the body added first.
 - `impulse` is in N·s. Jolt estimates it before the step solves the contact. It is 0 when `passes`
   is `true`.
-- `point` is a place where the two bodies touch, in metres.
+- `point` is a place where the two bodies touch, in metres. It lies on the surface of one of the two.
 - `passes` is `true` when the two bodies go through each other: one is a sensor, or they sense each
   other.
 - A sensor stops nothing and nothing stops it. It tells what it overlaps, dynamic or kinematic
@@ -287,7 +290,7 @@ const near: number[] = physics.overlap({ type: 'box', halfExtents: [2, 0.1, 0.1]
 - `travel` is a vector in metres. Its length is the length of the ray. It must not be all zeros.
 - A hit is `{ id, fraction, point, normal }`. `fraction` goes from 0 to 1 along `travel`. `normal`
   has length 1 and points out of the body met.
-- `id` is 0 for a body that raw command words added.
+- `id` is `undefined` for a body that raw command words added. `overlap` leaves such a body out.
 - `shape` is a `box`, a `sphere` or a `capsule`. Another shape throws a `RangeError`.
 - `options.channels` lists the channels to meet. By default, a query meets every channel but the
   sensors'. A query never meets debris.
@@ -323,6 +326,7 @@ physics.removeJoint(hinge)
 - `motor` is `{ type, target, maxForce? }`. `velocity` drives to a speed (rad/s or m/s).
   `position` holds a place (rad or m). Both are for `a` as seen from `b`. A `position` target of a
   hinge is within a half turn.
+  Such a motor is a soft spring: a body far from its hinge swings before it settles.
 - `maxForce` is in N·m for a hinge and N for a slider. Without it, the motor has no bound.
 - `collide: true` lets the two bodies stop each other. By default, they go through each other.
 - `addJoint` answers the id of the joint, never given twice. A joint goes with a body that you
