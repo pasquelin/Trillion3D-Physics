@@ -27,10 +27,11 @@ const TAKEN_OUT = 0.2,
 /** A body is at rest once it has stayed about one place for this long, s, no point of it farther than
  *  this speed, m/s, would take it: Jolt's `mTimeBeforeSleep` and `mPointVelocitySleepThreshold`, and
  *  its test (`Body::UpdateSleepStateInternal`), which reads places and no speed: what trembles rests.
- *  Jolt grows a ball about each point; here each is measured from where it stood as the clock began. */
+ *  Jolt grows a ball about each point, of that radius at most: a point going one way crosses the whole
+ *  ball. Here each is measured from where it stood as the clock began: it may go the ball's width. */
 const REST_SPEED = 0.03,
   REST_TIME = 0.5,
-  REST_REACH = REST_SPEED * REST_TIME
+  REST_REACH = 2 * REST_SPEED * REST_TIME
 
 /** Bodies a workgroup steps. */
 export const DEBRIS_GROUP = 64

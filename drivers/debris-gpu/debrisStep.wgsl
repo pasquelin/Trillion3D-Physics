@@ -431,7 +431,7 @@ fn stepBody(index:u32){
   }
  }
  var still=was.linear.w+dt;var at=was.at;var facing=was.facing;
- if(strayed(at.xyz,facing,x,q,was.half)>0.000225){still=0.0;at=vec4f(x,0.0);facing=q;}
+ if(strayed(at.xyz,facing,x,q,was.half)>0.0009){still=0.0;at=vec4f(x,0.0);facing=q;}
  var state=1.0;
  if(still>=0.5&&touching>0u){state=2.0;v=vec3f(0.0);w=vec3f(0.0);}
  bodies[index]=DebrisBody(vec4f(x,was.position.w),q,vec4f(v,still),vec4f(w,state),was.half,was.inertia,was.matter,at,facing,vec4f(was.position.xyz,0.0),was.rotation);

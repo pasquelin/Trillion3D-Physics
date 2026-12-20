@@ -272,6 +272,22 @@ test('a body that trembles in place sleeps, and one that creeps does not', () =>
   assert.equal(run.bodies[1].angular[3], DEBRIS_STATE.awake)
 })
 
+test('a ball that rolls slowly one way sleeps where Jolt puts it to sleep, and a faster one rolls on', () => {
+  // The top of a rolling ball goes twice as fast as its centre: 2.5 cm in half a second, then 4.5 cm,
+  // about the 3 cm a ball of Jolt's 1.5 cm radius is wide.
+  const rolling = (speed: number) =>
+    body({
+      shape: ball(0.2),
+      position: [0, 0.2, 0],
+      linear: [speed, 0, 0],
+      angular: [0, 0, -speed / 0.2],
+    })
+  const run = debrisRun([floor()], [rolling(0.025), rolling(0.045)])
+  run.step(40)
+  assert.equal(run.bodies[0].angular[3], DEBRIS_STATE.asleep)
+  assert.equal(run.bodies[1].angular[3], DEBRIS_STATE.awake)
+})
+
 test('the program names nothing by a word WGSL reserves, which this run takes and a device refuses', () => {
   const code = DEBRIS_STEP_PROGRAM.replace(/\/\/.*/g, '')
   const reserved =
