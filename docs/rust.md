@@ -274,7 +274,8 @@ pub fn more_shapes(physics: &mut Physics) -> Result<(), Error> {
   is 0 or more.
 - `holes` is `None`, or one `bool` for each quad: `(samples - 1)` squared values. `true` is a hole.
 - A dynamic `Mesh` gives `Error::UnservedRole`. A `HeightField` that is not static gives it too.
-- A `Hull` of no volume, or a `Mesh` of no area, gives `Error::Driver` at `add`. Jolt refuses it.
+- A `Hull` of points on one line or at one point, or a `Mesh` of no area, gives `Error::Driver` at `add`. Jolt refuses it.
+  Jolt accepts a `Hull` of points in one plane. It makes a flat plate with two faces and no thickness.
   The world then holds nothing of the body.
 
 ## Kinematic bodies
@@ -631,7 +632,7 @@ Other refusals worth knowing:
 - A dynamic mesh gives `UnservedRole`. The reason of `jolt` is `a mesh is never dynamic`.
 - A height field that is not static gives `UnservedRole`. The reason is `a height field is static
   alone`.
-- A hull of no volume, or a mesh of no area, gives `Driver`, and `add` takes nothing.
+- A hull of points on one line or at one point, or a mesh of no area, gives `Driver`, and `add` takes nothing.
 - A full Jolt gives `UnservedRole`. The reason of `jolt` is `its N places are taken`.
 - A role other than `Prop` and `Debris` gives `UnservedRole`. The reason of `jolt` is `this crate
   has no page for the role "cloth" yet, only raw command words`.

@@ -40,7 +40,7 @@ role, and each driver with its reason.
   - a dynamic `mesh`: `a "mesh" is never dynamic`;
   - a `heightField` that is not static: `a "heightField" is static alone`;
   - a mesh of no area, at `add`: `Jolt refused the mesh: it has no triangle of any area`;
-  - a hull of no volume, at `add`: `Jolt refused the hull: it has no volume`;
+  - a hull of points on one line or at one point, at `add`: `Jolt refused the hull: it has no volume`;
   - `setVelocity` and `impulse` on a static or a kinematic body: `a static body takes no speed`;
   - a body when all the places are taken (16,384 by default, `bodies` option).
 - **In Rust:**
@@ -54,7 +54,7 @@ role, and each driver with its reason.
   - A dynamic mesh gives `Error::UnservedRole`. The reason is `a mesh is never dynamic`.
   - A height field that is not static gives `Error::UnservedRole`. The reason is
     `a height field is static alone`.
-  - A mesh of no area, or a hull of no volume, gives `Error::Driver` at `add`.
+  - A mesh of no area, or a hull of points on one line or at one point, gives `Error::Driver` at `add`.
   - A full Jolt gives `Error::UnservedRole` (16,384 places by default, `Budget::bodies`).
   - `set_velocity` and `impulse` on a static or a kinematic body give `Error::Refused`:
     `a static body takes no speed`. `teleport` works on a static body in Rust.

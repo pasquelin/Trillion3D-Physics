@@ -213,8 +213,9 @@ physics.add({ shape: table, position: [0, 5, 0] })
   in the body's frame. Both default to the body's own place and turn.
 - A compound has one part at least. It holds no hull, no mesh and no other compound.
 - With a `density`, matter counts twice where two parts overlap.
-- Jolt builds a hull when you add it. A hull that bounds no volume throws a `RangeError`:
-  `Jolt refused the hull: it has no volume`.
+- Jolt builds a hull when you add it. A hull whose points lie on one line, or at one point, throws a `RangeError`:
+  `Jolt refused the hull: it has no volume`. Jolt accepts a hull whose points lie in one plane.
+  It makes a flat plate with two faces and no thickness.
 - Jolt refuses a body's shape in a later step in a few cases. `onWarning` then tells you once:
   `Jolt refused the shape of the body 3`.
 
@@ -453,7 +454,7 @@ const physics = await createPhysics({
 | Error | Cause |
 |---|---|
 | `UnservedRoleError` | no driver serves the body. It has `role` and `drivers` (each driver with its reason). |
-| `RangeError` | a bad field, an unknown id, a static or kinematic debris, a debris with a `sensor` or a `filter`, a mesh with no area, a hull with no volume, a kinematic body with a speed, a bad channel, a bad joint or query, an unknown role, a bad step, a bad origin or view of `gpuDebris` |
+| `RangeError` | a bad field, an unknown id, a static or kinematic debris, a debris with a `sensor` or a `filter`, a mesh with no area, a hull of points on one line or at one point, a kinematic body with a speed, a bad channel, a bad joint or query, an unknown role, a bad step, a bad origin or view of `gpuDebris` |
 | `Error` | `impulse`, `setVelocity` or `teleport` on a `debris` body |
 | `Error` | `impulse` or `setVelocity` on a static or kinematic body, or `moveTo` on a body that is not kinematic |
 | `Error` | `step` without an encoder, `step` with another `seconds`, or `setOrigin` with a new origin, while a recorded step is not submitted |
