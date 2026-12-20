@@ -72,9 +72,9 @@ browser has loaded the package yet.
 
 ## Start on the web
 
-The package `trillion3d-physics` is in `web/`. It is not published on npm yet. Build it from a
-clone. It needs Node 22.18 or newer. First build the Jolt module with emscripten
-([The web module](#the-web-module)). Then build the package:
+The package `trillion3d-physics` is in `web/`. Install it with `npm install trillion3d-physics`.
+It needs Node 22.18 or newer. To change the library, build it from a clone. First build the Jolt
+module with emscripten ([The web module](#the-web-module)). Then build the package:
 
 ```sh
 cd web
@@ -105,8 +105,11 @@ debris, the fallback and the errors.
 ## Start in Rust
 
 The crate `trillion3d-physics` is at the root of this repository, and its Rust code is in `rust/`.
-It is not published on crates.io yet. Use it by path or from git. It needs Rust 1.86 or newer,
-CMake 3.20 or newer, a C++17 compiler and the Jolt submodule. On x86-64, the CPU needs AVX2.
+Install it from crates.io with `cargo add trillion3d-physics`, or write
+`trillion3d-physics = "0.1"` in `[dependencies]`. It needs Rust 1.86 or newer, CMake 3.20 or newer
+and a C++17 compiler. On x86-64, the CPU needs AVX2.
+
+To change the library, build it from a clone with its Jolt submodule, and use it by path:
 
 ```toml
 [dependencies]
