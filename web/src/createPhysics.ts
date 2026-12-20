@@ -1,10 +1,5 @@
-import {
-  createDebrisDriver,
-  DEBRIS_DRIVER,
-  type DebrisDriver,
-} from '../../drivers/debris-gpu/debrisDriver.ts'
+import { createDebrisDriver, DEBRIS_DRIVER } from '../../drivers/debris-gpu/debrisDriver.ts'
 import type { BodyOptions } from './body.ts'
-import { stopsDebris } from './filter.ts'
 import type { Driver } from './driver.ts'
 import { createJoltDriver, type JoltDriverOptions } from './jolt/joltDriver.ts'
 import { STEP } from './settings.ts'
@@ -20,18 +15,6 @@ export type PhysicsOptions = Partial<JoltDriverOptions> & {
    *  while it ran, a static shape the GPU cannot meet. */
   onFallback?: (fallback: Fallback) => void
 }
-
-/** `debris` refusing what it cannot honour: it tells no contact and sweeps no body. It is not told of
- *  a static body that debris pass through. */
-const withinReach = (debris: DebrisDriver): Driver => ({
-  ...debris,
-  serves(body) {
-    if (body.contacts) return 'it tells no contact'
-    if (body.continuous) return 'it sweeps no body along its move'
-    return debris.serves(body)
-  },
-  addStatic: (id, body) => void (stopsDebris(body) && debris.addStatic(id, body)),
-})
 
 export type Physics = Awaited<ReturnType<typeof createPhysics>>
 
@@ -49,7 +32,7 @@ export async function createPhysics(options: PhysicsOptions = {}) {
       )
     : undefined
   if (!gpu) missing[DEBRIS_DRIVER] = 'the host gave no GPU device'
-  const drivers: Driver[] = debris ? [withinReach(debris), jolt] : [jolt]
+  const drivers: Driver[] = debris ? [debris, jolt] : [jolt]
   const world = createWorld({ drivers, missing, onFallback })
   return {
     ...world,

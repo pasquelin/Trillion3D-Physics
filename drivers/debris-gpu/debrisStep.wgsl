@@ -293,7 +293,9 @@ fn freeMove(x:vec3f,m:vec3f,inner:f32)->f32{
   let t=staticTriangles[k];let start=x-walked.at;
   let n=normalize(cross(t.b.xyz-t.a.xyz,t.c.xyz-t.a.xyz));
   let toward=-dot(n,m);let height=dot(n,start-t.a.xyz);
-  if(toward<=0.0||height<0.0||height>toward){continue;}
+  // A move that ends on the face by what 32 bits round is held too: behind it, no step would see it.
+  let far=max(length(start),length(start+m));
+  if(toward<=0.0||height<0.0||height>toward+1e-4+1e-6*far){continue;}
   if(overFace(t,n,start+m*(height/toward))!=3u){continue;}
   var met=max(0.0,(height-inner)/toward);
   for(var go=0u;go<8u&&met<free;go++){

@@ -125,6 +125,16 @@ test('the rim of a sheet drawn on its two sides is active, as a rim and not as a
   for (const t of [0, 1]) assert.equal(triangles[t * STATIC_TRIANGLE_FLOATS + 11], 7)
 })
 
+test('a triangle too thin for 32 bits is none, and leaves the edge it shared a rim', () => {
+  // Beside the one true triangle, one whose corners are all but in line along its side.
+  const positions = new Float32Array([0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1e-9, 0.5])
+  const { triangles } = staticTree(
+    piece({ positions, indices: new Uint32Array([0, 1, 2, 1, 0, 3]) }),
+  )!
+  assert.equal(triangles.length, STATIC_TRIANGLE_FLOATS)
+  assert.equal(triangles[11], 7)
+})
+
 test('a run given back is taken again, joined with the holes it touches', () => {
   const ranges = createRanges()
   assert.deepEqual([4, 2, 3, 1].map(ranges.take), [0, 4, 6, 9])

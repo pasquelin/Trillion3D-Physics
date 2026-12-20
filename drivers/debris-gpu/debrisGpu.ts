@@ -109,10 +109,17 @@ export async function createDebrisGpu(device: GPUDevice, capacity: number) {
     write(slot: number, records: Float32Array<ArrayBuffer>) {
       device.queue.writeBuffer(bodies, 4 * DEBRIS_BODY_FLOATS * slot, records)
     },
-    /** Wakes the body at `slot`, its place and its speed as they are. */
+    /** Wakes the body at `slot`, its place and its speed as they are, its clock of stillness at 0:
+     *  else one contact left, a wall's, would have it sleep again at once with no ground. */
     wake(slot: number) {
-      const at = 4 * (DEBRIS_BODY_FLOATS * slot + DEBRIS_AT.state)
-      device.queue.writeBuffer(bodies, at, new Float32Array([DEBRIS_STATE.awake]))
+      const put = (field: number, value: number) =>
+        device.queue.writeBuffer(
+          bodies,
+          4 * (DEBRIS_BODY_FLOATS * slot + field),
+          new Float32Array([value]),
+        )
+      put(DEBRIS_AT.still, 0)
+      put(DEBRIS_AT.state, DEBRIS_STATE.awake)
     },
     encode(pass: GPUComputePassEncoder) {
       pass.setPipeline(pipeline)

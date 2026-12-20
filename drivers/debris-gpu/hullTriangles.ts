@@ -1,5 +1,15 @@
-/** A face of the hull being built: its corners, counter-clockwise seen from outside, and its plane. */
-type Face = { corners: [number, number, number]; normal: number[]; offset: number }
+/** A face of the hull being built: its corners, counter-clockwise seen from outside, its plane, and
+ *  how far from that plane a point of the hull may read though it is on it. */
+type Face = { corners: [number, number, number]; normal: number[]; offset: number; skin: number }
+
+/** What 32 bits round a coordinate by, of its size. */
+const ROUNDED = 2 ** -24
+
+const edgesOf = ({ corners: [p, q, r] }: Face): [number, number][] => [
+  [p, q],
+  [q, r],
+  [r, p],
+]
 
 /**
  * The convex hull of `points`, three numbers a point, as triangles facing out: the hull of four
@@ -28,6 +38,7 @@ export function hullTriangles(points: ArrayLike<number>) {
   }
   const a = at(0),
     [b, long] = farthest((p) => Math.hypot(...minus(p, a))),
+    size = farthest((p) => Math.max(...p.map(Math.abs)))[1],
     /** Nearer than this to a face, a point is on it. */
     skin = 1e-6 * long,
     along = minus(at(b), a),
@@ -44,23 +55,30 @@ export function hullTriangles(points: ArrayLike<number>) {
       length = Math.hypot(...n)
     if (!(length > 0)) return undefined
     const normal = n.map((v) => v / length)
-    return { corners, normal, offset: dot(normal, p) }
+    // The thinner the face, the more its corners' rounding tilts its plane across the hull.
+    const longest = Math.max(...[minus(q, p), minus(r, p), minus(r, q)].map((v) => Math.hypot(...v)))
+    const tilt = (4 * ROUNDED * size * long * longest) / length
+    return { corners, normal, offset: dot(normal, p), skin: Math.max(skin, tilt) }
   }
   const [e, g] = rise(at(d)) > 0 ? [c, b] : [b, c]
   let faces = [faceOf(0, e, g), faceOf(0, g, d), faceOf(g, e, d), faceOf(e, 0, d)].filter(
     (face) => face !== undefined,
   )
   for (let k = 0; k < count; k++) {
-    const seen = faces.filter(({ normal, offset }) => dot(normal, at(k)) > offset + skin)
-    if (!seen.length) continue
-    const edges = seen.flatMap(({ corners: [p, q, r] }) => [
-      [p, q],
-      [q, r],
-      [r, p],
-    ])
-    const rim = edges.filter(([p, q]) => !edges.some(([s, t]) => s === q && t === p))
+    const above = ({ normal, offset, skin }: Face) => dot(normal, at(k)) - offset - skin
+    // From the face most below it, through the edges of those it sees: one piece, so one rim.
+    const first = faces.reduce((best, face) => (above(face) > above(best) ? face : best))
+    if (!(above(first) > 0)) continue
+    const seen = new Set([first]),
+      rim: [number, number][] = []
+    for (const face of seen)
+      for (const [p, q] of edgesOf(face)) {
+        const next = faces.find((one) => edgesOf(one).some(([s, t]) => s === q && t === p))
+        if (next && (seen.has(next) || above(next) > 0)) seen.add(next)
+        else rim.push([p, q])
+      }
     faces = faces
-      .filter((face) => !seen.includes(face))
+      .filter((face) => !seen.has(face))
       .concat(rim.map(([p, q]) => faceOf(p, q, k)).filter((face) => face !== undefined))
   }
   return {

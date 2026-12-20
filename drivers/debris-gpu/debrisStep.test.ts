@@ -317,3 +317,19 @@ test('a world of no triangle bears nothing, and a step over it runs', () => {
 test('the program printed for a native host is the one a page runs', () => {
   assert.deepEqual(staleOf(printedWgsl()), [])
 })
+
+test('a move that ends on a face, to what 32 bits round, is held in front of it', () => {
+  // A kilometre up, places are 0.06 mm apart, and the floor's top is between two of them: a move that
+  // ends just above it may be rounded below.
+  const top = piece(box([20, 1.00002, 20]), { position: [0, 999, 0] })
+  const starts = Array.from({ length: 200 }, (_, k) =>
+    body({
+      ...{ shape: ball(0.02), position: [0.3, 1001.6, 0.2], damping: [0, 0], gravityScale: 0 },
+      linear: [0, -96 - (k - 100) * 6e-5, 0],
+    }),
+  )
+  const run = debrisRun([top], starts)
+  run.step(4)
+  const through = run.bodies.filter(({ position }) => position[1] < 999.9)
+  assert.equal(through.length, 0)
+})

@@ -89,6 +89,29 @@ test('a hull is met by its faces, the points inside it and on its faces left out
   )
 })
 
+test('a hull with flat faces of many points, turned any way, is met by that hull alone', () => {
+  for (const sides of [6, 24, 48, 96])
+    for (const degrees of [0, 18, 33, 71])
+      for (const [radius, half] of [
+        [1, 1],
+        [0.05, 0.4],
+        [20, 0.1],
+      ]) {
+        const [sin, cos] = [Math.sin, Math.cos].map((of) => of((degrees * Math.PI) / 180))
+        const points = Array.from({ length: 2 * sides }, (_, k) => {
+          const turn = (2 * Math.PI * k) / sides,
+            [x, y, z] = [radius * Math.cos(turn), k < sides ? -half : half, radius * Math.sin(turn)],
+            [across, up] = [x * cos - y * sin, x * sin + y * cos]
+          return [across, up * cos - z * sin, up * sin + z * cos]
+        })
+        const triangles = trianglesOf({ type: 'hull', points: points.flat() }),
+          volume = sides * radius ** 2 * Math.sin((2 * Math.PI) / sides) * half,
+          what = `${sides} sides, ${degrees} degrees, ${radius} m`
+        assert.equal(triangles.length, 4 * sides - 4, what)
+        assert.ok(Math.abs(volumeOf(triangles) / volume - 1) < 1e-4, what)
+      }
+})
+
 test('a compound is met by its parts, each where it stands', () => {
   const box: Shape = { type: 'box', halfExtents: [1, 2, 3] },
     quarter = [0, 0, Math.SQRT1_2, Math.SQRT1_2]
