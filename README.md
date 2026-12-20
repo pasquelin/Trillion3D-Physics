@@ -39,8 +39,8 @@ never names a driver.
 
 | Role | Driver (fallback) | Why | What the web package offers today | What the Rust crate offers today |
 |---|---|---|---|---|
-| `prop` | `jolt` | Rigid bodies of any size, static or dynamic. | Yes: box, sphere, capsule, cylinder, hull, compound, mesh (never dynamic), static height field. Also kinematic bodies, contacts, collision filters, queries and joints. | Yes: box, sphere, capsule, static mesh. No height field. |
-| `debris` | `debris-gpu` (`jolt`) | Thousands of small bodies that meet only the static world, stepped on the GPU. | Yes: box, sphere, capsule. Needs a host GPU device for the GPU driver. | Yes: box, sphere, capsule, on Jolt. The crate has no GPU driver: the host writes it. |
+| `prop` | `jolt` | Rigid bodies of any size, static or dynamic. | Yes: box, sphere, capsule, cylinder, hull, compound, mesh (never dynamic), static height field. Also kinematic bodies, contacts, collision filters, queries and joints. | Yes: box, sphere, capsule, cylinder, hull, compound, mesh (never dynamic), static height field. Also kinematic bodies, contacts, collision filters, queries and joints. |
+| `debris` | `debris-gpu` (`jolt`) | Thousands of small bodies that meet only the static world, stepped on the GPU. | Yes: box, sphere, capsule. Needs a host GPU device for the GPU driver. | Yes: box, sphere, capsule, cylinder, hull, compound, on Jolt, which sweeps every debris body. The crate has no GPU driver: the host writes it. |
 | `character`, `ragdoll`, `vehicle`, `wall`, `cloth`, `hair`, `crowd` | `jolt` | Jolt has the code for them. | No. The facade refuses them. Raw command words reach them ([docs/roles.md](docs/roles.md)). | No. Same as the web. |
 
 The table of roles is `core/roles.json`. A script prints it for TypeScript, C++ and Rust.

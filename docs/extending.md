@@ -136,7 +136,7 @@ A Rust driver is a type that implements the trait `Driver` (`rust/src/driver.rs`
 | `stopped()` | no | the reason the driver can hold its bodies no more. The default is `None`. |
 | `take_warnings()` | no | what it lost without stopping, which `take_notices` returns as `Notice::Warning` |
 | `add_static(id, &CheckedBody)`, `remove_static(id)` | no | the static bodies, told to every driver, for a driver whose own bodies meet them |
-| `set_velocity`, `impulse`, `teleport` | no | what a game does to a body. The default answers `its driver cannot do this`. |
+| `set_velocity`, `impulse`, `move_to`, `teleport` | no | what a game does to a body. The default answers `its driver cannot do this`. |
 
 There is no `dispose()`. Dropping the driver frees what it holds.
 

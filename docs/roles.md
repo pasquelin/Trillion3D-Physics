@@ -18,7 +18,7 @@ A role says what a body is for. The router uses the role to pick a driver. The t
 - The Jolt driver of the web package serves only `prop` and `debris`
   (`SERVED` in `web/src/jolt/joltDriver.ts`).
 - The Jolt driver of the Rust crate serves only `prop` and `debris` (`Jolt::serves` in
-  `rust/src/jolt/mod.rs`).
+  `rust/src/jolt/driver.rs`).
 
 A body of a role no driver can serve is refused with an `UnservedRoleError`. The message names the
 role, and each driver with its reason.
@@ -44,14 +44,20 @@ role, and each driver with its reason.
   - `setVelocity` and `impulse` on a static or a kinematic body: `a static body takes no speed`;
   - a body when all the places are taken (16,384 by default, `bodies` option).
 - **In Rust:**
-  - The shapes are `Box`, `Sphere` and `Capsule` (dynamic or static), and `Mesh` (static only).
-    The crate has no height field.
-  - A dynamic mesh gives `Error::UnservedRole`. The reason is `a mesh is static, never dynamic`.
-  - A mesh of no area gives `Error::Driver` at `add`.
+  - The shapes are `Box`, `Sphere`, `Capsule`, `Cylinder`, `Hull` and `Compound` (static, kinematic
+    or dynamic), `Mesh` (static or kinematic) and `HeightField` (static only).
+  - The motions are `Static`, `Kinematic` and `Dynamic`. `Dynamic` is the default.
+  - The acts are `set_velocity` and `impulse` (dynamic bodies), `move_to` (kinematic bodies),
+    `teleport` and `remove`.
+  - Contacts and sensors, filters, queries (`cast_ray`, `cast_shape`, `overlap`) and joints
+    (`Fixed`, `Point`, `Hinge`, `Slider`) work as on the web. [rust.md](rust.md) has an example of each.
+  - A dynamic mesh gives `Error::UnservedRole`. The reason is `a mesh is never dynamic`.
+  - A height field that is not static gives `Error::UnservedRole`. The reason is
+    `a height field is static alone`.
+  - A mesh of no area, or a hull of no volume, gives `Error::Driver` at `add`.
   - A full Jolt gives `Error::UnservedRole` (16,384 places by default, `Budget::bodies`).
-  - `set_velocity` and `impulse` on a static body give `Error::Refused`:
-    `a static body takes no speed`. The web package refuses them too, with an `Error`. `teleport`
-    works on a static body in Rust.
+  - `set_velocity` and `impulse` on a static or a kinematic body give `Error::Refused`:
+    `a static body takes no speed`. `teleport` works on a static body in Rust.
 
 ## debris
 
@@ -83,9 +89,13 @@ role, and each driver with its reason.
     own driver in `Config::drivers` under the name `debris::DRIVER` ([rust.md](rust.md#gpu-debris-the-crate-ships-the-data-the-host-writes-the-driver)).
   - The first debris body then gives a `Notice::Fallback` for `debris-gpu`.
     The reason is `this host has no such driver`.
-  - Shapes: `Box`, `Sphere`, `Capsule`. The crate has no height field.
-  - `motion: Motion::Static` gives `Error::InvalidBody`, at `add`.
-  - `set_velocity`, `impulse` and `teleport` give `Error::Refused`:
+  - Shapes on Jolt: `Box`, `Sphere`, `Capsule`, `Cylinder`, `Hull` and `Compound`. A debris body is
+    dynamic, so a mesh and a height field are refused.
+  - Jolt sweeps every debris body, whatever its `continuous` says. A fast debris body does not pass
+    through a floor of triangles.
+  - `motion: Motion::Static` or `Motion::Kinematic` gives `Error::InvalidBody`, at `add`. So do
+    `sensor` and `filter`.
+  - `set_velocity`, `impulse`, `move_to` and `teleport` give `Error::Refused`:
     `a debris body moves by itself once added`. This holds with and without a host driver.
   - Poses from Jolt are always exact. A host driver gives its own `exact`.
 
