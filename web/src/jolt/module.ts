@@ -129,17 +129,21 @@ export async function openJolt(
   const poses = buffer(1, bodies * POSE_WORDS)
   const events = buffer(2, EVENTS * EVENT_WORDS)
   jolt.jolt_penetration_slop(settings.penetrationSlop)
-  return {
+  const opened = {
     /** The module's whole C API and its memory, for what this package has no page for. */
     exports: instance.exports,
     memory,
+    /** Makes room for `count` command words, or throws with none left: the old room is gone. */
+    reserve(count: number) {
+      if (count <= commandWords) return
+      commandWords = 0
+      commands = buffer(0, count)
+      commandWords = count
+    },
     /** Runs `words`, then one step of `seconds`, or none for 0; answers the pose records it wrote,
      *  valid until the next call. */
     step(words: Uint32Array, seconds: number) {
-      if (words.length > commandWords) {
-        commands = buffer(0, words.length)
-        commandWords = words.length
-      }
+      opened.reserve(words.length)
       new Uint32Array(memory.buffer, commands, words.length).set(words)
       if (seconds && seconds !== stepSeconds) {
         if (jolt.jolt_fixed_step(seconds)) throw new RangeError(`a step of ${seconds} s`)
@@ -164,7 +168,9 @@ export async function openJolt(
     cast(query: Uint32Array) {
       const at = jolt.jolt_cast_buffer(1)
       new Uint32Array(memory.buffer, at, CAST_WORDS).set(query)
-      const hit = new Uint32Array(memory.buffer, jolt.jolt_cast(1), HIT_WORDS).slice()
+      // Before the view: the memory may grow in the call, which would leave the view empty.
+      const found = jolt.jolt_cast(1)
+      const hit = new Uint32Array(memory.buffer, found, HIT_WORDS).slice()
       return hit[0] === NO_INDEX ? undefined : hit
     },
     /** The engine ids of the bodies a shape overlaps. */
@@ -188,4 +194,5 @@ export async function openJolt(
       return bits ? UPDATE_ERRORS.filter((_, bit) => bits & (1 << bit)) : []
     },
   }
+  return opened
 }

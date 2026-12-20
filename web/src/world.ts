@@ -1,6 +1,7 @@
 // The bodies of one world, each in the driver its role routes it to: the one place that knows
 // several drivers. A body is routed as it is added, and again when its driver stops.
 import { bodyFrom, type Body, type BodyOptions } from './body.ts'
+import { from as above, numbers, unit } from './check.ts'
 import type { Driver, Pose } from './driver.ts'
 import { ROLES, type RoleEntry } from './roles.ts'
 import { route, UnservedRoleError } from './router.ts'
@@ -124,6 +125,7 @@ export function createWorld(options: WorldOptions) {
     /** One fixed step of every driver. A driver on the host's GPU records its own in `encoder`, where
      *  one is given: the host submits it, then calls `submitted`. */
     step(seconds: number, encoder?: GPUCommandEncoder) {
+      above('seconds', seconds, 0, true)
       for (const driver of drivers) {
         const reason = driver.stopped?.()
         if (reason) leave(driver, reason)
@@ -147,10 +149,12 @@ export function createWorld(options: WorldOptions) {
     teleport(id: number, position: ArrayLike<number>, rotation?: ArrayLike<number>) {
       const { entry, call } = act(id, 'teleport'),
         { body, driver } = entry,
-        turn = rotation ?? driver.pose(id).rotation
-      call(id, position, turn)
+        // Once for all: the drivers then hold the same place, and none the game's own array.
+        place = numbers('position', position, 3),
+        turn = unit('rotation', rotation ?? driver.pose(id).rotation, 4)
+      call(id, place, turn)
       if (body.motion !== 'static') return
-      const there = { ...body, position, rotation: turn }
+      const there = { ...body, position: place, rotation: turn }
       entry.body = there
       for (const other of drivers) {
         other.removeStatic?.(id)

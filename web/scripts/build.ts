@@ -19,7 +19,8 @@ const { status } = spawnSync(
   [at('../node_modules/typescript/bin/tsc'), '-p', at('../tsconfig.build.json')],
   { stdio: 'inherit' },
 )
-if (status) process.exit(status)
+// No status where the system killed it.
+if (status !== 0) process.exit(status ?? 1)
 cpSync(wasm, `${out}joltPhysics.wasm`)
 for (const notice of ['LICENSE', 'THIRD_PARTY_NOTICES.md'])
   cpSync(at(`../../${notice}`), `${out}${notice}`)
