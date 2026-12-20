@@ -1,6 +1,6 @@
 //! The Jolt driver: rigid bodies in Jolt Physics, and the raw command words of all the rest.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::{BodyId, Error};
 
@@ -46,7 +46,9 @@ pub struct Jolt {
     /// The contacts of the last step, and those told since.
     contacts: Vec<Contact>,
     newer: Vec<Contact>,
+    /// The records of the bodies of raw words, and where each one's is, by its engine id.
     strangers: Vec<[u32; layout::POSE_WORDS as usize]>,
+    stranger_at: HashMap<u32, usize>,
     warnings: Vec<String>,
     warned: HashSet<String>,
 }
@@ -68,6 +70,7 @@ impl Jolt {
             contacts: Vec::new(),
             newer: Vec::new(),
             strangers: Vec::new(),
+            stranger_at: HashMap::new(),
             warnings: Vec::new(),
             warned: HashSet::new(),
         })
@@ -93,7 +96,8 @@ impl Jolt {
         self.slots.engine(id)
     }
 
-    /// The pose records the last step wrote of bodies raw words added: the engine id, with
+    /// The pose records written of bodies raw words added, by the last step and by what ran since, the
+    /// newest of each body: the engine id, with
     /// [`ASLEEP_BIT`](layout::ASLEEP_BIT) as it falls asleep, then the bits of its position,
     /// rotation, linear and angular speed. A body at rest writes none.
     pub fn raw_poses(&self) -> &[[u32; layout::POSE_WORDS as usize]] {
@@ -112,15 +116,21 @@ impl Jolt {
         let ran = unsafe { self.module.run(self.words.as_slice(), seconds) };
         let outcome = ran.map(|records| {
             for record in records {
-                if !self.slots.take_in(record) {
-                    self.strangers.push(*record);
+                if self.slots.take_in(record) {
+                    continue;
+                }
+                let next = self.strangers.len();
+                let engine = record[0] & !layout::ASLEEP_BIT;
+                match *self.stranger_at.entry(engine).or_insert(next) {
+                    at if at == next => self.strangers.push(*record),
+                    at => self.strangers[at] = *record,
                 }
             }
         });
         self.words.clear();
         outcome?;
         for event in self.module.events()? {
-            let contact = contacts::read(&event, |engine| self.slots.told(engine));
+            let contact = contacts::read(event, |engine| self.slots.told(engine));
             self.newer.extend(contact);
         }
         let (dropped, owed) = self.module.untold();
@@ -137,7 +147,8 @@ impl Jolt {
         }
         for engine in self.module.diverged() {
             if let Some(id) = self.slots.owner(engine) {
-                self.warn(format!(
+                // Said once as it is, its body taken out: not kept to be told from the next.
+                self.warnings.push(format!(
                     "it lost the body {id}, whose place is no finite number"
                 ));
             }
@@ -157,8 +168,18 @@ impl Jolt {
         Ok(())
     }
 
+    /// Runs the waiting commands once they are many: a host that writes without a step, its world
+    /// paused, would have them grow for ever.
+    fn run_many(&mut self) -> Result<(), String> {
+        if self.words.as_slice().len() > words::KEPT {
+            self.flush(None)?;
+        }
+        Ok(())
+    }
+
     fn warn_refused(&mut self, id: BodyId) {
-        self.warn(format!("it refused the shape of the body {id}"));
+        self.warnings
+            .push(format!("it refused the shape of the body {id}"));
     }
 
     fn warn(&mut self, message: String) {

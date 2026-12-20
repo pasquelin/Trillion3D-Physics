@@ -36,6 +36,7 @@ impl Driver for Jolt {
         if self.slots.slot(id).is_some() {
             return Err(format!("it holds a body {id} already"));
         }
+        self.run_many()?;
         let engine = self.slots.take(id, body);
         self.words.add(engine, body);
         if body.motion == Motion::Dynamic && !body.asleep {
@@ -73,6 +74,7 @@ impl Driver for Jolt {
 
     fn step(&mut self, seconds: f32) -> Result<(), String> {
         self.strangers.clear();
+        self.stranger_at.clear();
         for (id, (position, rotation)) in &self.sent {
             if let Some(slot) = self.slots.slot(*id) {
                 self.words.move_kinematic(slot, *position, *rotation);
@@ -82,10 +84,7 @@ impl Driver for Jolt {
         self.flush(Some(seconds))?;
         // Jolt writes no place for a kinematic body: it is where it was sent.
         for (id, (position, rotation)) in std::mem::take(&mut self.sent) {
-            if let Some(state) = self.slots.state_mut(id) {
-                state.position = position;
-                state.rotation = rotation;
-            }
+            self.slots.place(id, position, rotation);
         }
         self.contacts = std::mem::take(&mut self.newer);
         Ok(())
@@ -125,7 +124,7 @@ impl Driver for Jolt {
             state.linear = linear;
             state.angular = angular.unwrap_or(state.angular);
         }
-        Ok(())
+        self.run_many()
     }
 
     fn impulse(
@@ -139,7 +138,7 @@ impl Driver for Jolt {
             Some(point) => self.words.impulse_at(slot, impulse, point),
             None => self.words.impulse(slot, impulse),
         }
-        Ok(())
+        self.run_many()
     }
 
     fn move_to(
@@ -149,6 +148,10 @@ impl Driver for Jolt {
         rotation: [f32; 4],
     ) -> Result<(), String> {
         self.slot(id)?;
+        // The world asked already; Jolt would write through no motion for a static body.
+        if self.slots.motion(id) != Some(Motion::Kinematic) {
+            return Err(format!("the body {id} is not kinematic"));
+        }
         self.sent.insert(id, (position, rotation));
         Ok(())
     }
@@ -162,10 +165,7 @@ impl Driver for Jolt {
         let slot = self.slot(id)?;
         self.sent.remove(&id);
         self.words.teleport(slot, position, rotation);
-        if let Some(state) = self.slots.state_mut(id) {
-            state.position = position;
-            state.rotation = rotation;
-        }
-        Ok(())
+        self.slots.place(id, position, rotation);
+        self.run_many()
     }
 }

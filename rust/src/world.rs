@@ -95,12 +95,17 @@ impl World {
     pub fn remove(&mut self, id: BodyId) -> Result<(), Error> {
         let Entry { body, driver } = self.held.remove(&id).ok_or(Error::UnknownBody(id))?;
         self.drivers[driver].remove(id);
+        self.remove_static(id, &body);
+        Ok(())
+    }
+
+    /// Tells every driver that a body left, where it is static.
+    fn remove_static(&mut self, id: BodyId, body: &CheckedBody) {
         if body.motion == Motion::Static {
-            for other in &mut self.drivers {
-                other.remove_static(id);
+            for driver in &mut self.drivers {
+                driver.remove_static(id);
             }
         }
-        Ok(())
     }
 
     pub fn step(&mut self, seconds: f32) -> Result<(), Error> {
@@ -165,12 +170,10 @@ impl World {
                 driver: name.into(),
                 reason,
             })?;
-        let preferred = body
-            .role
-            .drivers()
-            .iter()
-            .take_while(|other| **other != name);
-        for (driver, reason) in preferred.zip(refused).map(|(_, why)| why) {
+        // Each one preferred to the chosen refused, and `refused` is in the role's order.
+        let drivers = body.role.drivers().iter();
+        let preferred = drivers.take_while(|other| **other != name).count();
+        for (driver, reason) in refused.into_iter().take(preferred) {
             self.tell(driver, reason, Vec::new(), Vec::new());
         }
         Ok(at)
@@ -209,11 +212,7 @@ impl World {
                 }
                 Err(_) => {
                     dropped.push(id);
-                    if body.motion == Motion::Static {
-                        for other in &mut self.drivers {
-                            other.remove_static(id);
-                        }
-                    }
+                    self.remove_static(id, &body);
                 }
             }
         }

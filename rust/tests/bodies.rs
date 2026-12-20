@@ -1,7 +1,7 @@
 //! Rigid bodies in the real Jolt.
 
 use trillion3d_physics::{
-    Body, Error, Motion, Notice, QueryOptions, Role, Shape, debris,
+    Body, Error, Motion, Notice, QueryOptions, Role, STEP, Shape, debris,
     jolt::{Budget, Jolt, layout},
 };
 
@@ -198,19 +198,10 @@ fn raw_words_reach_jolt() {
     assert!(near(height(physics, id), 5.0));
 }
 
-#[test]
-fn a_query_gives_no_id_to_a_body_of_raw_words() {
-    let physics = &mut *world();
-    // A static ball of radius 1, under the library's own filter of still ground.
-    let mut words = vec![
-        layout::ADD,
-        Budget::default().bodies - 1,
-        0,
-        0,
-        layout::SPHERE,
-        0,
-    ];
-    let place = [600.0, 5.0, 0.0];
+/// The ADD of a ball of radius 1 at `place`, in the slot `from_last` places before the last one.
+fn raw_ball(from_last: u32, motion: u32, filter: u32, place: [f32; 3]) -> Vec<u32> {
+    let slot = Budget::default().bodies - 1 - from_last;
+    let mut words = vec![layout::ADD, slot, motion, filter, layout::SPHERE, 0];
     let floats = [
         &place[..],
         &[0.0, 0.0, 0.0, 1.0],
@@ -221,6 +212,38 @@ fn a_query_gives_no_id_to_a_body_of_raw_words() {
     ];
     words.extend(floats.concat().iter().map(|value: &f32| value.to_bits()));
     assert_eq!(words.len(), layout::ADD_WORDS as usize);
+    words
+}
+
+#[test]
+fn a_body_of_raw_words_has_one_pose_record_however_many_queries_follow() {
+    let physics = &mut *world();
+    let id = physics.add(boxed(700.0, 5.0)).unwrap();
+    // SAFETY: one whole ADD, which counts no vertex and no index.
+    unsafe {
+        let words = raw_ball(1, 2, 1, [710.0, 500.0, 0.0]);
+        physics.driver_mut::<Jolt>().unwrap().write(&words);
+    }
+    physics.step(STEP).unwrap();
+    for x in 0..3 {
+        // A command that waits has the query run the library.
+        physics
+            .teleport(id, [700.0, 5.0 + x as f32, 0.0], None)
+            .unwrap();
+        let options = QueryOptions::default();
+        physics
+            .cast_ray([705.0, 9.0, 0.0], [0.0, -9.0, 0.0], &options)
+            .unwrap();
+    }
+    assert_eq!(physics.driver::<Jolt>().unwrap().raw_poses().len(), 1);
+}
+
+#[test]
+fn a_query_gives_no_id_to_a_body_of_raw_words() {
+    let physics = &mut *world();
+    let place = [600.0, 5.0, 0.0];
+    // Static, under the library's own filter of still ground.
+    let words = raw_ball(0, 0, 0, place);
     // SAFETY: one whole ADD, which counts no vertex and no index.
     unsafe { physics.driver_mut::<Jolt>().unwrap().write(&words) };
     let options = QueryOptions::default();

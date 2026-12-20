@@ -6,7 +6,7 @@ use trillion3d_physics::{
 };
 
 mod support;
-use support::{all_near, boxed, floor, heard, height, kinds, near, place, run, world};
+use support::{all_near, boxed, floor, heard, height, kind, kinds, near, place, run, world};
 
 const DOWN: [f32; 3] = [0.0, -40.0, 0.0];
 
@@ -109,7 +109,7 @@ fn a_sensor_tells_what_goes_through_it_and_stops_nothing() {
         let own: Vec<_> = told
             .iter()
             .copied()
-            .filter(|contact| kinds(&[*contact])[0].2 == id)
+            .filter(|contact| kind(contact).2 == id)
             .collect();
         assert_eq!(kinds(&own), [(true, zone, id), (false, zone, id)]);
         assert!(matches!(

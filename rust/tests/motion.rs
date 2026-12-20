@@ -2,13 +2,15 @@
 
 use std::f32::consts::FRAC_1_SQRT_2;
 
-use trillion3d_physics::{Body, Error, Motion, QueryOptions, Role, STEP, Shape, jolt::Jolt};
+use trillion3d_physics::{
+    Body, Channels, Driver, Error, Motion, QueryOptions, Role, STEP, Shape, jolt::Jolt,
+};
 
 mod support;
 use support::{all_near, boxed, floor, height, near, place, run, world};
 
 const ANY: QueryOptions = QueryOptions {
-    channels: trillion3d_physics::Channels::ALL,
+    channels: Channels::ALL,
     ignore: None,
 };
 
@@ -118,6 +120,15 @@ fn a_body_takes_only_the_moves_its_motion_has() {
     ] {
         assert!(matches!(refused, Err(Error::Refused { .. })), "{refused:?}");
     }
+}
+
+#[test]
+fn the_driver_itself_moves_no_body_that_is_not_kinematic() {
+    let physics = &mut *world();
+    let ground = floor(physics, 800.0);
+    let jolt = physics.driver_mut::<Jolt>().unwrap();
+    assert!(Driver::move_to(jolt, ground, [800.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]).is_err());
+    physics.step(STEP).unwrap();
 }
 
 #[test]

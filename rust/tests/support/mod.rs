@@ -72,17 +72,19 @@ pub fn heard(physics: &mut Physics, count: u32, first: BodyId) -> Vec<Contact> {
             physics.step(STEP).unwrap();
             physics.contacts().to_vec()
         })
-        .filter(|contact| kinds(&[*contact])[0].1 >= first)
+        .filter(|contact| kind(contact).1 >= first)
         .collect()
 }
 
-/// Whether each contact is an enter, and its two bodies.
+/// Whether a contact is an enter, and its two bodies.
+pub fn kind(contact: &Contact) -> (bool, BodyId, BodyId) {
+    match *contact {
+        Contact::Enter { a, b, .. } => (true, a, b),
+        Contact::Leave { a, b } => (false, a, b),
+    }
+}
+
+/// The [`kind`] of each contact.
 pub fn kinds(contacts: &[Contact]) -> Vec<(bool, BodyId, BodyId)> {
-    contacts
-        .iter()
-        .map(|contact| match *contact {
-            Contact::Enter { a, b, .. } => (true, a, b),
-            Contact::Leave { a, b } => (false, a, b),
-        })
-        .collect()
+    contacts.iter().map(kind).collect()
 }
