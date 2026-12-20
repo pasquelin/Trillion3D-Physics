@@ -272,6 +272,19 @@ test('a body that trembles in place sleeps, and one that creeps does not', () =>
   assert.equal(run.bodies[1].angular[3], DEBRIS_STATE.awake)
 })
 
+test('a ball that lands as it flies on rolls on at five sevenths of its speed, however deep it sank', () => {
+  // Heights a little apart: the step that lands finds each ball at another depth.
+  const starts = Array.from({ length: 12 }, (_, k) =>
+    body({
+      ...{ shape: ball(0.15), position: [-8, 5 + 0.03 * k, 0], rotation: UPRIGHT },
+      ...{ linear: [2, 0, 0], damping: [0, 0], friction: 0.7, restitution: 0.1 },
+    }),
+  )
+  const run = debrisRun([floor()], starts)
+  run.step(180)
+  for (const { linear } of run.bodies) near(linear[0], (2 * 5) / 7, 0.03, 'speed')
+})
+
 test('a ball that rolls slowly one way sleeps where Jolt puts it to sleep, and a faster one rolls on', () => {
   // The top of a rolling ball goes twice as fast as its centre: 2.5 cm in half a second, then 4.5 cm,
   // about the 3 cm a ball of Jolt's 1.5 cm radius is wide.

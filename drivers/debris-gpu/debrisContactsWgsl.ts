@@ -88,18 +88,19 @@ fn nearestEdge(t:StaticTriangle,c:vec3f)->vec4f{
 
 // A ball at \`c\` against a triangle. Past an edge, the nearest point of the three edges: its way out is
 // the face's where that edge is inside a surface, so a ball rolling over it feels no step, and one
-// between the two faces of a fold is borne by both. The point is under the centre along that way: one
-// beside it would set the ball spinning.
+// between the two faces of a fold is borne by both. The point is the ball's own, under the centre along
+// that way: one beside it would set the ball spinning, and one on the face, nearer the centre of a ball
+// that sank as it landed, would have the friction stop the ball where it should set it rolling.
 fn ballTouch(t:StaticTriangle,n:vec3f,c:vec3f,radius:f32,matter:vec2f){
  let height=dot(n,c-t.a.xyz);
  if(height<0.0||height>radius+AHEAD){return;}
- if(overFace(t,n,c)==3u){keep(c-n*height,n,radius-height,matter);return;}
+ if(overFace(t,n,c)==3u){keep(c-n*radius,n,radius-height,matter);return;}
  let near=nearestEdge(t,c);
  let gap=length(c-near.xyz);
  if(gap>radius+AHEAD){return;}
  var way=n;
  if(gap>1e-6&&edgeActive(t,u32(near.w))){way=(c-near.xyz)/gap;}
- keep(c-way*gap,way,radius-gap,matter);
+ keep(c-way*radius,way,radius-gap,matter);
 }
 
 // The point of a capsule's axis nearest an edge of the triangle.
@@ -121,7 +122,7 @@ fn capsuleTouch(t:StaticTriangle,n:vec3f,x:vec3f,q:vec4f,size:vec3f,matter:vec2f
  if(height<0.0||lowest>size.y+AHEAD){return;}
  let before=touching;
  if(lowest<0.0&&overFace(t,n,x-axis*(height/rise))==3u){
-  keep(x-axis*sign(rise)-n*lowest,n,size.y-lowest,matter);
+  keep(x-axis*sign(rise)-n*size.y,n,size.y-lowest,matter);
  }
  ballTouch(t,n,x-axis,size.y,matter);
  ballTouch(t,n,x+axis,size.y,matter);
@@ -195,7 +196,7 @@ fn boxTouch(t:StaticTriangle,n:vec3f,x:vec3f,q:vec4f,size:vec3f,matter:vec2f){
    let p=size*vec3f(select(-1.0,1.0,(k&1u)!=0u),select(-1.0,1.0,(k&2u)!=0u),select(-1.0,1.0,(k&4u)!=0u));
    let world=x+rotateByQuaternion(q,p);
    let depth=dot(n,t.a.xyz-world);
-   if(depth>-AHEAD&&overFace(t,n,world)==3u){deepest=max(deepest,depth);keep(world+n*depth,n,depth,matter);}
+   if(depth>-AHEAD&&overFace(t,n,world)==3u){deepest=max(deepest,depth);keep(world,n,depth,matter);}
   }
  }
  for(var k=0u;k<3u;k++){
