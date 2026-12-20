@@ -51,7 +51,11 @@ impl Slots {
         let taken = Slot {
             engine,
             owner: Some(id),
-            state: body.state(),
+            // A static body moves no more than one asleep: the web package says the same.
+            state: State {
+                asleep: body.asleep || body.motion == Motion::Static,
+                ..body.state()
+            },
             motion: body.motion,
             debris: body.role.meets_static_only(),
             tells: !body.role.meets_static_only() || body.contacts,
@@ -80,22 +84,38 @@ impl Slots {
         self.by_id.get(&id).copied()
     }
 
+    fn get(&self, id: BodyId) -> Option<&Slot> {
+        Some(&self.slots[self.slot(id)? as usize])
+    }
+
+    pub fn motion(&self, id: BodyId) -> Option<Motion> {
+        Some(self.get(id)?.motion)
+    }
+
     pub fn engine(&self, id: BodyId) -> Option<u32> {
-        Some(self.slots[self.slot(id)? as usize].engine)
+        Some(self.get(id)?.engine)
     }
 
     /// The slot of a prop; none for debris too, which take on no driver what a prop does.
     pub fn prop(&self, id: BodyId) -> Option<&Slot> {
-        Some(&self.slots[self.slot(id)? as usize]).filter(|slot| !slot.debris)
+        self.get(id).filter(|slot| !slot.debris)
     }
 
     pub fn state(&self, id: BodyId) -> Option<&State> {
-        Some(&self.slots[self.slot(id)? as usize].state)
+        Some(&self.get(id)?.state)
     }
 
     pub fn state_mut(&mut self, id: BodyId) -> Option<&mut State> {
         let slot = self.slot(id)?;
         Some(&mut self.slots[slot as usize].state)
+    }
+
+    /// Notes where a body was put, before Jolt writes any record of it.
+    pub fn place(&mut self, id: BodyId, position: [f32; 3], rotation: [f32; 4]) {
+        if let Some(state) = self.state_mut(id) {
+            state.position = position;
+            state.rotation = rotation;
+        }
     }
 
     /// The body of an engine id, none when it is not one of these.

@@ -164,14 +164,13 @@ impl CheckedBody {
             angular,
             asleep,
         } = state.checked()?;
-        let body = self.0.clone();
         Ok(Self(Body {
             position,
             rotation,
             linear,
             angular,
             asleep,
-            ..body
+            ..self.0.clone()
         }))
     }
 

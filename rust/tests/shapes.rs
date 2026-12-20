@@ -5,6 +5,16 @@ use trillion3d_physics::{Body, Error, Motion, Part, Role, STEP, Shape};
 mod support;
 use support::{boxed, floor, height, near, run, world};
 
+/// A flat square of two triangles, its sides twice `half`, its front up.
+fn square(half: f32) -> Shape {
+    Shape::Mesh {
+        positions: [(-half, -half), (-half, half), (half, half), (half, -half)]
+            .map(|(x, z)| [x, 0.0, z])
+            .into(),
+        indices: [[0, 1, 2], [0, 2, 3]].into(),
+    }
+}
+
 #[test]
 fn a_cylinder_a_hull_and_a_compound_fall_and_rest() {
     let physics = &mut *world();
@@ -94,19 +104,9 @@ fn a_hull_of_no_volume_is_refused_and_a_mesh_may_be_kinematic() {
         ..Body::default()
     });
     assert!(matches!(flat, Err(Error::Driver { .. })), "{flat:?}");
-    let mesh = Shape::Mesh {
-        positions: vec![
-            [-5.0, 0.0, -5.0],
-            [-5.0, 0.0, 5.0],
-            [5.0, 0.0, 5.0],
-            [5.0, 0.0, -5.0],
-        ]
-        .into(),
-        indices: vec![[0, 1, 2], [0, 2, 3]].into(),
-    };
     let ground = physics
         .add(Body {
-            shape: mesh,
+            shape: square(5.0),
             motion: Motion::Kinematic,
             position: [500.0, 0.0, 0.0],
             ..Body::default()
@@ -158,12 +158,7 @@ fn fast_debris_do_not_pass_through_a_floor_of_triangles() {
     let physics = &mut *world();
     physics
         .add(Body {
-            shape: Shape::Mesh {
-                positions: [(-20.0, -20.0), (-20.0, 20.0), (20.0, 20.0), (20.0, -20.0)]
-                    .map(|(x, z)| [x, 0.0, z])
-                    .into(),
-                indices: [[0, 1, 2], [0, 2, 3]].into(),
-            },
+            shape: square(20.0),
             motion: Motion::Static,
             position: [800.0, 0.0, 0.0],
             ..Body::default()

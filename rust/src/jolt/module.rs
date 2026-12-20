@@ -159,17 +159,16 @@ impl Module {
     }
 
     /// The contact events of the last run.
-    pub fn events(&mut self) -> Result<Vec<Event>, String> {
+    pub fn events(&mut self) -> Result<&[Event], String> {
         // SAFETY: the world is open and called by its one owner.
         let count = unsafe { ffi::jolt_event_count() };
         if count == 0 {
-            return Ok(Vec::new());
+            return Ok(&[]);
         }
         let events = self.buffer(EVENT_RECORDS, 0)?;
-        // SAFETY: the library counts the records it wrote in this buffer, of plain words; they are
-        // copied before its next call.
-        let events = unsafe { std::slice::from_raw_parts(events.cast::<Event>(), count as usize) };
-        Ok(events.to_vec())
+        // SAFETY: the library counts the records it wrote in this buffer, of plain words; it writes
+        // none before its next call, which needs `self` exclusively and so ends this borrow.
+        Ok(unsafe { std::slice::from_raw_parts(events.cast::<Event>(), count as usize) })
     }
 
     /// The enters the last run had no room for, and the leaves, which the next one writes.

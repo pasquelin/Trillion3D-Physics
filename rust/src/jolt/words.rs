@@ -12,6 +12,17 @@ const DYNAMIC: u32 = 2;
 /// The filters the library defines itself take the first ids (`filters.cpp`, `clearFilters`).
 const FIRST_FILTER: usize = 4;
 
+/// The flags that are on, in one word.
+fn flags_on<const N: usize>(flags: [(bool, u32); N]) -> u32 {
+    flags
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .fold(0, |word, (_, flag)| word | flag)
+}
+
+/// The words whose memory is kept from one run to the next, 4 MB: those of one large mesh are not.
+pub const KEPT: usize = 1 << 20;
+
 #[derive(Default)]
 pub struct Words {
     words: Vec<u32>,
@@ -24,9 +35,10 @@ impl Words {
         &self.words
     }
 
-    /// Forgets the words, their memory kept for the next.
+    /// Forgets the words, their memory kept for the next up to `KEPT`.
     pub fn clear(&mut self) {
         self.words.clear();
+        self.words.shrink_to(KEPT);
     }
 
     pub fn words(&mut self, words: &[u32]) {
@@ -52,16 +64,13 @@ impl Words {
             vertices,
             data,
         } = ShapeWords::from(&body.shape);
-        let mut flags = 0;
-        for (on, flag) in [
+        let flags = flags_on([
             (body.role.meets_static_only(), layout::DECORATIVE),
             (body.continuous, layout::CCD),
             (body.asleep, layout::ASLEEP),
             (body.sensor, layout::SENSOR),
             (body.tells_contacts(), layout::EVENTS),
-        ] {
-            flags |= if on { flag } else { 0 };
-        }
+        ]);
         let start = self.words.len();
         self.words(&[layout::ADD, engine, motion, filter, kind, flags]);
         self.floats(&body.position);
@@ -91,13 +100,11 @@ impl Words {
         } else {
             filter.stops
         };
-        let mut switches = layout::FILTER_PHYSICS;
-        for (on, switch) in [
+        let switches = flags_on([
+            (true, layout::FILTER_PHYSICS),
             (!debris, layout::FILTER_QUERY),
             (body.motion == Motion::Static, layout::FILTER_STILL),
-        ] {
-            switches |= if on { switch } else { 0 };
-        }
+        ]);
         let ([a, b], [c, d]) = (stops.words(), filter.senses.words());
         let words = [filter.channel.into(), switches, a, b, c, d];
         if let Some(id) = self.filters.get(&words) {
