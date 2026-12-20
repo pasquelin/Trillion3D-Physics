@@ -24,8 +24,8 @@ never names a driver.
 ## What it brings
 
 - **One interface, many engines.** [Jolt Physics](https://github.com/jrouwe/JoltPhysics) is the driver of
-  every role. A second driver runs debris on the GPU. A new driver is one folder and one name in
-  `core/roles.json` ([docs/extending.md](docs/extending.md)).
+  every role. A second driver runs debris on the GPU. A new driver is one folder, one name in
+  `core/roles.json`, and one line in `createPhysics` ([docs/extending.md](docs/extending.md)).
 - **A fallback that keeps the game running.** Without a GPU device, or after the device is lost,
   debris go on in Jolt. The game gets one report with the reason.
 - **One batched call per step.** Jolt sits behind a flat C API. One `jolt_step` call reads a buffer

@@ -362,7 +362,8 @@ pub fn act(physics: &mut Physics) -> Result<(), Error> {
 - A `debris` body takes none of them, on any driver. This is by design: a game written without a
   GPU driver behaves the same with one.
 - A number that is not finite gives `Error::Refused`. A zero `rotation` does too.
-- The calls write commands that the next step runs.
+- The calls write commands that the next step runs. If they pass 1 048 576 words, the library runs them
+  at once, without a step. Time does not move.
 
 ## Contacts and sensors
 
@@ -532,7 +533,7 @@ pub fn hang(physics: &mut Physics, door: BodyId, post: BodyId) -> Result<(), Err
   bodies first: the joint holds them where they are. The crate makes `axis` a unit vector.
 - `limits` is `Some([least, most])`. The range must hold 0: `least` is 0 or less, `most` is 0 or
   more. The bounds are rad for a hinge, within a half turn, and m for a slider.
-- Without limits, a hinge turns within a half turn each way, and a slider slides without bound.
+- Without limits, a hinge turns without end, and a slider slides without bound.
 - `Motor { drive, max_force }`. `Drive::Velocity` drives to a speed (rad/s or m/s).
   `Drive::Position` holds a place (rad or m). Both are for `a` as seen from `b`.
 - A `Drive::Position` target of a hinge is within a half turn.
@@ -668,7 +669,7 @@ The C library holds one Jolt world. The first `Physics::new` opens it. The progr
 - This holds if C or C++ code in the same program opened the world first.
 - A `Physics` can move to another thread (`Send`). It takes calls from one thread at a time.
 - A test suite shares one `Physics` between its tests, for example in a `LazyLock<Mutex<Physics>>`
-  (`rust/tests/bodies.rs`).
+  (`rust/tests/support/mod.rs`).
 
 ## The `ragdoll` feature
 
@@ -712,13 +713,19 @@ pub fn weightless(physics: &mut Physics) -> Result<(), Error> {
 - `driver_mut::<Jolt>()` answers the Jolt driver. `driver::<Jolt>()` answers it for reading.
 - `layout` holds every opcode and field offset of `drivers/jolt/world/layout.h`. `build.rs`
   prints it as Rust when the crate is built.
-- `jolt.write(words)` queues whole commands for the next step. It is `unsafe`.
+- `jolt.write(words)` queues whole commands for the next step. It is `unsafe`. Past 1 048 576 words,
+  the library runs them at once, without a step.
 - The caller must pass whole commands, each as `layout.h` lays it out. Every count and index must
   be true. Else the library reads past the words, or past a mesh's vertices.
 - `jolt.engine_id(id)` gives the id that raw words use for a body of the facade. The slot is
   `engine_id & layout::INDEX_MASK`.
 - A raw body takes a slot from the last one down (`bodies - 1`). The facade takes slots from 0 up.
-- `jolt.raw_poses()` gives the pose records that the last step wrote for the bodies of raw words.
+- The crate takes filter ids from 4 up, one for each new filter. Take your own ids from the last one
+  down (`layout::MAX_FILTERS - 1`).
+- The crate takes joint slots from 0 up. Take your own joint slots from the last one down.
+- `jolt.raw_poses()` gives one pose record for each body of raw words. It is the newest record, from
+  the last step or from what ran since.
+- `move_to` on the Jolt driver refuses a body that is not kinematic.
 - A command the library does not know fails the next step, and the commands after it are lost. The
   step answers `Error::Driver` with a reason such as `something it does not take in a command`.
 - The layout may change. The crate refuses a native library of another layout at `Physics::new`
