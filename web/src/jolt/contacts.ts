@@ -11,7 +11,7 @@ export type Contact =
       passes: boolean
       /** N·s, estimated before the step solved it; 0 where they pass. */
       impulse: number
-      /** A point where they touch, metres. */
+      /** Where they touch, on the surface of one of the two, metres. */
       point: [number, number, number]
     }
   | { type: 'leave'; a: number; b: number }
