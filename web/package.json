@@ -1,6 +1,6 @@
 {
   "name": "trillion3d-physics",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Physics by role: a router picks the engine of each body, Jolt Physics in WebAssembly or debris on the GPU.",
   "license": "MIT",
   "repository": {
