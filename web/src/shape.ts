@@ -28,7 +28,7 @@ export type Shape =
    *  its front. */
   | { type: 'mesh'; positions: ArrayLike<number>; indices: ArrayLike<number> }
   /** Static. `samples` heights a side, row by row along x; `scale` is a quad's width, the height's
-   *  factor and a quad's depth; `holes` has a value other than 0 for each quad that is none. */
+   *  factor, from 0, and a quad's depth; `holes` has a value other than 0 for each quad that is none. */
   | {
       type: 'heightField'
       samples: number
@@ -56,6 +56,16 @@ function checkedPart({ shape, position = [0, 0, 0], rotation = [0, 0, 0, 1] }: P
 
 export const isPrimitive = (shape: Shape): shape is Primitive =>
   ['box', 'sphere', 'capsule', 'cylinder'].includes(shape.type)
+
+/** The scale of a height field: bodies fall through one of no width, or turned inside out. */
+function fieldScale(scale: ArrayLike<number>) {
+  const [width, height, depth] = numbers('scale', scale, 3)
+  return [
+    from('the width in scale', width, 0, true),
+    from('the height factor in scale', height, 0),
+    from('the depth in scale', depth, 0, true),
+  ]
+}
 
 /** `shape` checked and copied, so a later write to the game's arrays moves nothing. */
 export function checkedShape(shape: Shape): Shape {
@@ -94,13 +104,13 @@ export function checkedShape(shape: Shape): Shape {
     }
     case 'heightField': {
       const { samples, holes } = shape
-      if (!Number.isInteger(samples) || samples < 2)
-        throw new RangeError(`a height field has ${samples} samples a side, not 2 or more`)
+      if (!Number.isInteger(samples) || samples < 3)
+        throw new RangeError(`a height field has ${samples} samples a side, not 3 or more`)
       const heights = numbers('heights', shape.heights, samples ** 2),
         quads = (samples - 1) ** 2
       if (holes && holes.length !== quads) throw new RangeError(`holes is not ${quads} values`)
       return {
-        ...{ type: 'heightField', samples, heights, scale: numbers('scale', shape.scale, 3) },
+        ...{ type: 'heightField', samples, heights, scale: fieldScale(shape.scale) },
         ...(holes && { holes: Uint8Array.from(holes, (hole) => (hole ? 1 : 0)) }),
       }
     }

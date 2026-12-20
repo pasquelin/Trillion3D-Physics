@@ -61,7 +61,10 @@ test('a body takes only the moves its motion has', async () => {
     platform = world.add({ motion: 'kinematic', shape: sphere(1), position: [0, 5, 0] }),
     ball = world.add({ shape: sphere(1), position: [0, 9, 0] }),
     debris = world.add({ role: 'debris', shape: sphere(1), position: [0, 9, 0] })
-  for (const [id, motion] of [[floor, 'static'], [platform, 'kinematic']] as const) {
+  for (const [id, motion] of [
+    [floor, 'static'],
+    [platform, 'kinematic'],
+  ] as const) {
     const refusal = (act: string) => new RegExp(`${act}: a ${motion} body takes no speed`)
     assert.throws(() => world.setVelocity(id, [1, 0, 0]), refusal('setVelocity'))
     assert.throws(() => world.impulse(id, [1, 0, 0]), refusal('impulse'))
@@ -113,11 +116,31 @@ test('a hull of no volume is refused; a mesh may be kinematic, a height field ma
     world.step()
   }
   near(world.pose(ball).position[1], 1.3, 0.05)
-  const field: Shape = { type: 'heightField', samples: 2, scale: [1, 1, 1], heights: [0, 0, 0, 0] }
+  const field: Shape = {
+    type: 'heightField',
+    samples: 3,
+    scale: [1, 1, 1],
+    heights: Array(9).fill(0),
+  }
   assert.throws(
     () => world.add({ motion: 'kinematic', shape: field, position: [0, 0, 0] }),
     /"heightField" is static alone/,
   )
+  // A flat field is ground; one of no width, or turned inside out, lets bodies through.
+  const scaled = (scale: number[]) => () =>
+    world.add({ motion: 'static', shape: { ...field, scale }, position: [0, -9, 0] })
+  for (const scale of [
+    [0, 1, 1],
+    [1, 1, 0],
+    [-1, 1, 1],
+    [1, -1, 1],
+  ])
+    assert.throws(scaled(scale), /in scale/)
+  assert.throws(
+    () => world.add({ shape: { ...field, samples: 2 }, motion: 'static', position: [0, 0, 0] }),
+    /samples/,
+  )
+  assert.doesNotThrow(scaled([1, 0, 1]))
 })
 
 test('fast debris do not pass through a floor of triangles, which has no thickness', async () => {
@@ -131,7 +154,10 @@ test('fast debris do not pass through a floor of triangles, which has no thickne
   const sticks = Array.from({ length: 60 }, (_, k) =>
     world.add({
       ...{ role: 'debris', shape: box(0.05, 0.05, 0.25) },
-      ...{ position: [(k % 10) * 2 - 9, 4 + k * 0.037, Math.floor(k / 10) * 2 - 5], velocity: [0, -8, 0] },
+      ...{
+        position: [(k % 10) * 2 - 9, 4 + k * 0.037, Math.floor(k / 10) * 2 - 5],
+        linear: [0, -8, 0],
+      },
     }),
   )
   steps(world, 300)

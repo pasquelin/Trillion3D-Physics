@@ -28,8 +28,9 @@ export type QueryOptions = {
 export type QueryShape = Exclude<Primitive, { type: 'cylinder' }>
 
 export type Hit = {
-  /** The body met; 0, which no body has, for one that raw command words added. */
-  id: number
+  /** The body met; undefined for one that raw command words added, which has no id and which an
+   *  overlap leaves out. */
+  id: number | undefined
   /** How far along the travel, from 0 to 1. */
   fraction: number
   /** Where it was met, metres. */
@@ -50,7 +51,12 @@ type Scene = {
 }
 
 /** The words every query has: its shape, the channels it seeks and the body it ignores. */
-function queryWords(scene: Scene, count: number, options: QueryOptions, at: { sought: number; ignored: number }) {
+function queryWords(
+  scene: Scene,
+  count: number,
+  options: QueryOptions,
+  at: { sought: number; ignored: number },
+) {
   const { channels, ignore } = options,
     words = new Uint32Array(count)
   words.set(maskWords(channels ? channelMask(channels) : SOLID), at.sought)
@@ -84,7 +90,7 @@ export function createQueries(scene: Scene) {
     const hit = scene.module.cast(words)
     if (!hit) return undefined
     const [, fraction, x, y, z, nx, ny, nz] = new Float32Array(hit.buffer)
-    return { id: scene.bodyOf(hit[0]) ?? 0, fraction, point: [x, y, z], normal: [nx, ny, nz] }
+    return { id: scene.bodyOf(hit[0]), fraction, point: [x, y, z], normal: [nx, ny, nz] }
   }
   return {
     /** The first body a ray meets from `origin` along `travel`, metres: its length is the ray's. */
