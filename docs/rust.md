@@ -85,7 +85,8 @@ The CI (`.github/workflows/ci.yml`, job `rust`) runs these steps on `ubuntu-24.0
 5. `cargo package`
 
 The test file `rust/tests/one_world.rs` runs in a process of its own, so the one world stays free
-for it. The test file `rust/tests/bodies.rs` shares one world between its tests.
+for it. The test files `bodies.rs`, `joints.rs`, `meetings.rs` and `motion.rs` share one world
+between their tests (`rust/tests/support/mod.rs`).
 
 ## Create a world
 
@@ -159,11 +160,11 @@ pub fn drop_a_ball(physics: &mut Physics) -> Result<BodyId, Error> {
 | Field | Meaning | Default |
 |---|---|---|
 | `role` | picks the driver | `Role::Prop` |
-| `shape` | `Box` (`half_extents`), `Sphere` (`radius`), `Capsule` (`half_height`, `radius`), `Mesh` (`positions`, `indices`) | a box of half extents 0.5 |
-| `motion` | `Motion::Static` or `Motion::Dynamic` | `Dynamic` |
+| `shape` | `Box`, `Sphere`, `Capsule`, `Cylinder`, `Hull`, `Compound`, `Mesh` or `HeightField` ([shapes](#shapes)) | a box of half extents 0.5 |
+| `motion` | `Motion::Static`, `Motion::Kinematic` or `Motion::Dynamic` | `Dynamic` |
 | `position` | metres | `[0, 0, 0]` |
 | `rotation` | quaternion `x, y, z, w`. The crate makes it a unit one. | identity |
-| `linear`, `angular` | start speed, m/s and rad/s | zero |
+| `linear`, `angular` | start speed, m/s and rad/s. A static or kinematic body takes none. | zero |
 | `asleep` | start at rest | `false` |
 | `mass` | kg. With `None`, `density` times the volume. | `None` |
 | `density` | kg/m³ | 1000 |
@@ -171,14 +172,19 @@ pub fn drop_a_ball(physics: &mut Physics) -> Result<BodyId, Error> {
 | `gravity_scale` | factor on gravity | 1 |
 | `damping` | share of speed lost a second, `[linear, angular]` | `[0.01, 0]` |
 | `max_angular_velocity` | rad/s | 20 pi |
-| `continuous` | swept along its move, so it passes through nothing | `false` |
+| `continuous` | swept along its move, so it passes through nothing. A `prop` is swept only when it asks. Jolt always sweeps `debris`. | `false` |
+| `contacts` | the body hears its contacts ([contacts](#contacts-and-sensors)) | `false`, and a sensor always does |
+| `sensor` | the body stops nothing and nothing stops it | `false` |
+| `filter` | `Option<Filter>`: what the body stops and senses ([filters](#collision-filters)) | `None` |
 
-- A `Capsule` stands upright along y. `half_height` is the half height of its cylinder alone.
-- A `Mesh` is static. Each triangle runs counter-clockwise seen from its front.
-- A `Mesh` holds `Arc<[[f32; 3]]>` for the vertices and `Arc<[[u32; 3]]>` for the triangles.
-- The crate has no height field. The web package has one.
 - `add` checks every field first. A field that is not finite, or not above 0 where it must be,
   gives `Error::InvalidBody` with the field's name.
+- Set `continuous` on a `prop` that moves fast, so that it passes through no thin body.
+- Jolt sweeps every `debris` body, whatever `continuous` says. The library sets `LinearCast` for the
+  flags `CCD` and `DECORATIVE` (`drivers/jolt/world/commands.cpp`). A fast debris body then does
+  not pass through a floor of triangles.
+- A host driver that cannot sweep or tell contacts refuses a body that asks for them. The body then
+  goes to Jolt ([Write a driver](#write-a-driver)).
 
 ```rust
 use std::sync::Arc;
@@ -213,6 +219,96 @@ pub fn capsule_and_mesh(physics: &mut Physics) -> Result<(), Error> {
 }
 ```
 
+## Shapes
+
+| `Shape` | Fields | Motion it takes |
+|---|---|---|
+| `Box` | `half_extents` | any |
+| `Sphere` | `radius` | any |
+| `Capsule` | `half_height`, `radius` | any |
+| `Cylinder` | `half_height`, `radius` | any |
+| `Hull` | `points`: the convex hull of 4 points or more | any |
+| `Compound` | `parts`: 1 part or more, each `Part { shape, position, rotation }` | any |
+| `Mesh` | `positions`, `indices` | static or kinematic |
+| `HeightField` | `samples`, `scale`, `heights`, `holes` | static |
+
+```rust
+use trillion3d_physics::{Body, Error, Motion, Part, Physics, Shape};
+
+pub fn more_shapes(physics: &mut Physics) -> Result<(), Error> {
+    let crystal = Shape::Hull {
+        points: vec![[-1.0, -1.0, -1.0], [1.0, -1.0, -1.0], [0.0, 1.0, 0.0], [0.0, -1.0, 1.0]].into(),
+    };
+    let table = Shape::Compound {
+        parts: vec![
+            Part::at([0.0, 0.1, 0.0], Shape::Box { half_extents: [1.0, 0.1, 1.0] }),
+            Part::at([-0.8, -0.5, 0.0], Shape::Cylinder { half_height: 0.5, radius: 0.2 }),
+        ]
+        .into(),
+    };
+    let hills = Shape::HeightField {
+        samples: 8,
+        scale: [1.0, 2.0, 1.0],
+        heights: vec![0.5; 64].into(),
+        holes: None,
+    };
+    physics.add(Body { shape: crystal, position: [600.0, 5.0, 0.0], ..Body::default() })?;
+    physics.add(Body { shape: table, position: [610.0, 5.0, 0.0], ..Body::default() })?;
+    physics.add(Body { shape: hills, motion: Motion::Static, position: [620.0, 0.0, 0.0], ..Body::default() })?;
+    Ok(())
+}
+```
+
+- A `Capsule` and a `Cylinder` stand upright along y. `half_height` is the half height of the
+  cylinder alone, without the two half balls of a capsule.
+- A `Mesh` holds `Arc<[[f32; 3]]>` for the vertices and `Arc<[[u32; 3]]>` for the triangles. Each
+  triangle runs counter-clockwise seen from its front.
+- A `Mesh` has one triangle at least. Every index must name a vertex.
+- A `Part` is a `Box`, a `Sphere`, a `Capsule` or a `Cylinder`. It has a `position` and a `rotation`
+  in the body's frame. `Part::at(position, shape)` makes one without a turn.
+- A `Compound` holds no hull, no mesh and no other compound. With a `density`, matter counts twice
+  where two parts overlap.
+- A `HeightField` has `samples` heights a side, from 3 to 16,384, so `heights` holds `samples`
+  squared values. They run row by row along x, in metres.
+- `scale` is `[quad width, height factor, quad depth]`. The width and the depth are above 0. The factor
+  is 0 or more.
+- `holes` is `None`, or one `bool` for each quad: `(samples - 1)` squared values. `true` is a hole.
+- A dynamic `Mesh` gives `Error::UnservedRole`. A `HeightField` that is not static gives it too.
+- A `Hull` of no volume, or a `Mesh` of no area, gives `Error::Driver` at `add`. Jolt refuses it.
+  The world then holds nothing of the body.
+
+## Kinematic bodies
+
+A kinematic body goes where `move_to` sends it. Nothing stops it. It pushes the dynamic bodies in
+its way, and it carries the bodies that stand on it.
+
+```rust
+use trillion3d_physics::{Body, Error, Motion, Physics, STEP, Shape};
+
+pub fn lift(physics: &mut Physics) -> Result<(), Error> {
+    let lift = physics.add(Body {
+        shape: Shape::Box { half_extents: [1.0, 0.1, 1.0] },
+        motion: Motion::Kinematic,
+        position: [700.0, 0.0, 0.0],
+        ..Body::default()
+    })?;
+    for k in 1..=60 {
+        physics.move_to(lift, [700.0, k as f32 / 60.0, 0.0], None)?; // the next step takes it there
+        physics.step(STEP)?;
+    }
+    Ok(())
+}
+```
+
+- `physics.move_to(id, position, rotation)` sets the place that the next step reaches. With `None`,
+  the body keeps its turn.
+- `pose` shows the new place after that step, not before.
+- The body then stays there. Call `move_to` before each step to keep it moving.
+- A `teleport` ends a `move_to` that waits.
+- A kinematic body takes no speed at `add`: a `linear` or an `angular` that is not zero gives
+  `Error::InvalidBody`.
+- A `Mesh` may be kinematic. A `HeightField` may not.
+
 ## Step and read poses
 
 - `physics.step(seconds)` runs one fixed step of every driver. `STEP` is 1/60 s.
@@ -222,6 +318,7 @@ pub fn capsule_and_mesh(physics: &mut Physics) -> Result<(), Error> {
 - `Pose` has `position` (metres), `rotation` (a unit quaternion `x, y, z, w`) and `exact`.
 - `exact` is `true` when the body is at that place now. Jolt always gives `true`.
 - A driver that cannot read a moving body gives where it started, with `exact: false`.
+- A kinematic body gives the place that `move_to` sent it to, once the step has run.
 
 When one driver fails in a step, the other drivers still step. The step then answers
 `Error::Driver`.
@@ -232,6 +329,7 @@ When one driver fails in a step, the other drivers still step. The step then ans
 |---|---|
 | `physics.set_velocity(id, linear, angular)` | sets the speed, m/s, and the spin, rad/s, when `angular` is `Some` |
 | `physics.impulse(id, impulse, point)` | adds an impulse, N·s, at the centre of mass, or at a world `point` |
+| `physics.move_to(id, position, rotation)` | sends a kinematic body to a place that it reaches as the next step ends ([Kinematic bodies](#kinematic-bodies)) |
 | `physics.teleport(id, position, rotation)` | puts the body elsewhere, its speed kept. With `None`, the body keeps its turn. |
 
 ```rust
@@ -256,22 +354,209 @@ pub fn act(physics: &mut Physics) -> Result<(), Error> {
 }
 ```
 
-- A `prop` takes all three calls. A static `prop` takes `teleport`, and no speed or impulse.
+- `set_velocity` and `impulse` need a dynamic body. On a static or a kinematic body, they give
+  `Error::Refused`: `a static body takes no speed`.
+- `move_to` needs a kinematic body. On another body, it gives `Error::Refused`:
+  `a dynamic body is not kinematic`.
+- `teleport` works on every `prop`, static ones too.
 - A `debris` body takes none of them, on any driver. This is by design: a game written without a
   GPU driver behaves the same with one.
-- The three calls write commands that the next step runs.
+- A number that is not finite gives `Error::Refused`. A zero `rotation` does too.
+- The calls write commands that the next step runs.
+
+## Contacts and sensors
+
+A body with `contacts: true` hears each body that it begins or ceases to touch. A contact is also
+heard when the other body asked for it.
+
+```rust
+use trillion3d_physics::{Body, Contact, Error, Motion, Physics, STEP, Shape};
+
+pub fn listen(physics: &mut Physics) -> Result<(), Error> {
+    physics.add(Body {
+        shape: Shape::Box { half_extents: [1.0, 1.0, 1.0] },
+        motion: Motion::Static,
+        sensor: true,
+        position: [800.0, 0.0, 0.0],
+        ..Body::default()
+    })?;
+    physics.step(STEP)?;
+    for contact in physics.contacts() {
+        match *contact {
+            Contact::Enter { a, b, passes, impulse, point } => {
+                println!("{a} {b} {passes} {impulse} {point:?}");
+            }
+            Contact::Leave { a, b } => println!("leave {a} {b}"),
+        }
+    }
+    Ok(())
+}
+```
+
+- `physics.contacts()` answers the contacts of the last step, as `&[Contact]`.
+- A contact is `Contact::Enter { a, b, passes, impulse, point }` or `Contact::Leave { a, b }`. `a`
+  is the body added first.
+- `impulse` is in N·s. Jolt estimates it before the step solves the contact. It is 0 when `passes`
+  is `true`.
+- `point` is a place where the two bodies touch, in metres.
+- `passes` is `true` when the two bodies go through each other: one is a sensor, or they sense each
+  other.
+- A sensor stops nothing and nothing stops it. It tells what it overlaps, dynamic or kinematic
+  bodies alike.
+- A body that falls asleep leaves what it touches. It enters again when it wakes.
+- A body that you remove leaves what it touched. The next step tells it.
+- A `debris` body tells contacts only when it asks with `contacts: true`.
+- A `debris` body takes no `sensor` and no `filter`. `add` gives `Error::InvalidBody`.
+- A step tells 4,096 contacts at most. The Jolt driver then gives a `Notice::Warning`.
+
+## Collision filters
+
+A body is on one channel, from 0 to 63. It answers each channel by a stop, a sense or nothing. Two
+bodies meet by the lesser of their two answers.
+
+| Field of `Filter` | Meaning | Default of `Filter::on(channel)` |
+|---|---|---|
+| `channel` | the channel the body is on | the argument |
+| `stops` | the channels the body stops on, less those it senses | `Channels::ALL` |
+| `senses` | the channels the body passes through and reports as contacts | `Channels::NONE` |
+
+The module `channel` names the channels that bodies are on by default: `STATIC` (0), `MOVING` (5)
+and `SENSOR` (8). A static body is on `STATIC`. A dynamic or kinematic body is on `MOVING`. A sensor
+is on `SENSOR`. Take your own channels from 14 up: the library keeps those below.
+
+```rust
+use trillion3d_physics::{Body, Channels, Error, Filter, Physics, Shape, channel};
+
+const GHOST: u8 = 20;
+
+pub fn ghost(physics: &mut Physics) -> Result<(), Error> {
+    physics.add(Body {
+        shape: Shape::Sphere { radius: 0.3 },
+        position: [900.0, 3.0, 0.0],
+        contacts: true,
+        filter: Some(Filter {
+            stops: Channels::of(&[channel::STATIC]),
+            senses: Channels::of(&[channel::MOVING]),
+            ..Filter::on(GHOST)
+        }),
+        ..Body::default()
+    })?;
+    Ok(())
+}
+```
+
+- `Channels::of(&[...])` builds a set. It panics for a channel over 63. In a constant, that stops
+  the build.
+- `Channels::ALL` and `Channels::NONE` are the full and the empty sets. `contains` and `without`
+  read and cut a set.
+- A channel over 63 gives `Error::InvalidBody` at `add`.
+- A body that moves cannot be on `channel::STATIC`. `add` gives `Error::InvalidBody`.
+- Debris stop on a static body only when it is not a sensor, is on `STATIC` and stops `MOVING`.
+- The library never forgets a filter. A world holds 65,532 different filters at most.
+  The Jolt driver then refuses a body with the reason `it has no room for one filter more`.
+
+## Queries
+
+Queries read the bodies as they are now. They run the commands that wait, so they see what you did
+since the last step. They take `&mut Physics` for that reason.
+
+```rust
+use trillion3d_physics::{BodyId, Error, Physics, QueryOptions, Shape};
+
+pub fn look(physics: &mut Physics, ball: BodyId) -> Result<(), Error> {
+    let options = QueryOptions { ignore: Some(ball), ..QueryOptions::default() };
+    if let Some(hit) = physics.cast_ray([0.0, 10.0, 0.0], [0.0, -20.0, 0.0], &options)? {
+        println!("{:?} {} {:?} {:?}", hit.id, hit.fraction, hit.point, hit.normal);
+    }
+    let sphere = Shape::Sphere { radius: 0.5 };
+    let swept = physics.cast_shape(&sphere, [5.0, 9.0, 0.0], [0.0, -10.0, 0.0], &QueryOptions::default())?;
+    let slab = Shape::Box { half_extents: [2.0, 0.1, 0.1] };
+    let near: Vec<BodyId> = physics.overlap(&slab, [0.0, 0.5, 0.0], [0.0, 0.0, 0.0, 1.0], &options)?;
+    println!("{swept:?} {near:?}");
+    Ok(())
+}
+```
+
+| Call | Answer |
+|---|---|
+| `physics.cast_ray(origin, travel, &options)` | `Result<Option<Hit>, Error>`: the first body that a ray meets |
+| `physics.cast_shape(&shape, origin, travel, &options)` | `Result<Option<Hit>, Error>`: the first body that a shape meets, moved without a turn |
+| `physics.overlap(&shape, position, rotation, &options)` | `Result<Vec<BodyId>, Error>`: the bodies that the shape overlaps, in no fixed order |
+
+- `travel` is a vector in metres. Its length is the length of the ray. All zeros gives
+  `Error::Refused`.
+- A `Hit` is `{ id, fraction, point, normal }`. `fraction` goes from 0 to 1 along `travel`. `normal`
+  has length 1 and points out of the body met.
+- `hit.id` is an `Option<BodyId>`. It is `None` for a body that raw command words added: such a body
+  has no id. `overlap` leaves it out.
+- `shape` is a `Box`, a `Sphere` or a `Capsule`. Another shape gives `Error::Refused`.
+- `options.channels` lists the channels to meet. By default, a query meets every channel but the
+  sensors'. A query never meets debris.
+- `options.ignore` is the id of a body that the query passes through. It must be a `prop`. Else the
+  query gives `Error::Refused`: `no prop has the id 7`.
+
+## Joints
+
+A joint holds a body (`a`) to another body (`b`), or to the world when `b` is `None`. One of the two
+bodies at least must be dynamic. Both must be props.
+
+```rust
+use trillion3d_physics::{BodyId, Drive, Error, Joint, JointKind, Motor, Physics};
+
+pub fn hang(physics: &mut Physics, door: BodyId, post: BodyId) -> Result<(), Error> {
+    let hinge = physics.add_joint(&Joint {
+        kind: JointKind::Hinge {
+            axis: [0.0, 1.0, 0.0],
+            limits: Some([-1.0, 1.0]),
+            motor: Some(Motor { drive: Drive::Velocity(1.0), max_force: Some(50.0) }),
+        },
+        a: door,
+        b: Some(post),
+        point: [0.0, 0.0, 0.0],
+        collide: false,
+    })?;
+    physics.set_motor(hinge, Some(Motor { drive: Drive::Position(-0.5), max_force: None }))?;
+    physics.set_motor(hinge, None)?; // lets the hinge free
+    physics.remove_joint(hinge)
+}
+```
+
+| `JointKind` | What it holds |
+|---|---|
+| `Fixed` | every move and every turn |
+| `Point` | every move. Every turn is free. |
+| `Hinge { axis, limits, motor }` | a turn about `axis` |
+| `Slider { axis, limits, motor }` | a slide along `axis` |
+
+- `point` and `axis` are in the world. `point` is where the bodies are joined, in metres. Place the
+  bodies first: the joint holds them where they are. The crate makes `axis` a unit vector.
+- `limits` is `Some([least, most])`. The range must hold 0: `least` is 0 or less, `most` is 0 or
+  more. The bounds are rad for a hinge, within a half turn, and m for a slider.
+- Without limits, a hinge turns within a half turn each way, and a slider slides without bound.
+- `Motor { drive, max_force }`. `Drive::Velocity` drives to a speed (rad/s or m/s).
+  `Drive::Position` holds a place (rad or m). Both are for `a` as seen from `b`.
+- A `Drive::Position` target of a hinge is within a half turn.
+- `max_force` is in N·m for a hinge and N for a slider. With `None`, the motor has no bound.
+- `collide: true` lets the two bodies stop each other. With `false`, they go through each other.
+- `add_joint` answers a `JointId`, never given twice. A joint goes with a body that you remove.
+- A bad joint gives `Error::Refused` with `act: "add_joint"`: the same body twice, a body that is
+  no prop, no dynamic body, limits that do not hold 0, or a motor target that is not finite.
+- `set_motor` gives `Error::Refused` on a `Fixed` or a `Point` joint.
+  `set_motor` and `remove_joint` give `Error::UnknownJoint` for a joint that is gone.
 
 ## Roles and debris
 
 | Role | What the crate does |
 |---|---|
-| `Prop` | rigid bodies in Jolt: box, sphere, capsule, static mesh |
+| `Prop` | rigid bodies in Jolt: static, kinematic or dynamic, with contacts, filters, queries and joints |
 | `Debris` | the host's GPU driver when the host gives one. Else Jolt. |
 | `Character`, `Ragdoll`, `Vehicle`, `Wall`, `Cloth`, `Hair`, `Crowd` | refused with `Error::UnservedRole` |
 
 Debris meet the static world only. They meet neither each other nor the other dynamic bodies. This
-holds in Jolt too: the crate adds a debris body to Jolt as a decorative body. A debris body cannot be
-static. `add` then gives `Error::InvalidBody`. [roles.md](roles.md) has one section for each role.
+holds in Jolt too: the crate adds a debris body to Jolt as a decorative body. Jolt sweeps every
+decorative body, so a fast debris body does not pass through a floor of triangles. A debris body
+cannot be static or kinematic. `add` then gives `Error::InvalidBody`. It takes no `sensor` and no
+`filter`. [roles.md](roles.md) has one section for each role.
 
 ```rust
 use trillion3d_physics::{Body, Error, Notice, Physics, Role, STEP};
@@ -311,6 +596,7 @@ result told. It is one of two kinds:
   reason is `this host has no such driver`.
 - The Jolt driver warns when a budget is too small (`body_pairs`, `contact_constraints`), when it
   loses a body at a place that is no finite number, and when it refuses the shape of a body.
+- It also warns when a step tells more contacts than it can hold.
 
 ## Errors
 
@@ -321,23 +607,29 @@ result told. It is one of two kinds:
 |---|---|
 | `WorldTaken` | the program had its one world already |
 | `InvalidConfig(String)` | a setting out of range, a driver name the world refuses, or a layout that differs between crate and library |
-| `InvalidBody(String)` | a field that makes no sense, a static `Debris` body, a mesh with no triangle or a bad index |
+| `InvalidBody(String)` | a field that makes no sense, a static or kinematic `Debris` body, a mesh with no triangle or a bad index |
 | `UnservedRole { role, drivers }` | no driver takes the body. `drivers` lists each driver of the role with its reason. |
 | `UnknownBody(BodyId)` | no body has this id, or it was removed |
+| `UnknownJoint(JointId)` | no joint has this id, or it was removed, alone or with one of its bodies |
 | `Refused { act, reason }` | a bad step value, or an act the body cannot take (see below) |
-| `Driver { driver, reason }` | a driver failed: a mesh Jolt refuses, a bad raw command |
+| `Driver { driver, reason }` | a driver failed: a hull or a mesh Jolt refuses, a bad raw command |
 
 `Refused` has these causes:
 
-- `set_velocity` or `impulse` on a static body: `a static body takes no speed`.
-- `set_velocity`, `impulse` or `teleport` on a `debris` body: `a debris body moves by itself once
-  added`.
+- `set_velocity` or `impulse` on a static or a kinematic body: `a static body takes no speed`.
+- `move_to` on a body that is not kinematic: `a dynamic body is not kinematic`.
+- `set_velocity`, `impulse`, `move_to` or `teleport` on a `debris` body: `a debris body moves by
+  itself once added`.
+- A number that is not finite in an act, a query or a joint.
+- A query or a joint that names a body that is no prop, or that no body has: `no prop has the id 7`.
 - A step of `seconds` that is not a finite number above 0.
 
 Other refusals worth knowing:
 
-- A dynamic mesh gives `UnservedRole`. The reason of `jolt` is `a mesh is static, never dynamic`.
-- A mesh of no area gives `Driver`, and `add` takes nothing.
+- A dynamic mesh gives `UnservedRole`. The reason of `jolt` is `a mesh is never dynamic`.
+- A height field that is not static gives `UnservedRole`. The reason is `a height field is static
+  alone`.
+- A hull of no volume, or a mesh of no area, gives `Driver`, and `add` takes nothing.
 - A full Jolt gives `UnservedRole`. The reason of `jolt` is `its N places are taken`.
 - A role other than `Prop` and `Debris` gives `UnservedRole`. The reason of `jolt` is `this crate
   has no page for the role "cloth" yet, only raw command words`.
@@ -464,15 +756,40 @@ layouts equal those of the web driver (`drivers/debris-gpu/debrisLayout.ts`).
 
 To run debris on the GPU, the host does this:
 
-1. Implement `Driver` (a trait of the crate) over the host's own GPU layer.
+1. Write a `Driver` over the host's own GPU layer ([Write a driver](#write-a-driver)).
 2. Return `debris::DRIVER` from `name`.
 3. Give the driver in `Config::drivers`.
 
 The world then offers debris to this driver first. It uses Jolt when the driver refuses the body, or
-when `stopped()` gives a reason. The crate checks the names in `Config::drivers`. It refuses
-`jolt`, a name given twice, and a name that no role prefers. The refusal is `Error::InvalidConfig`.
+when `stopped()` gives a reason.
 
-This is the smallest driver. It refuses every body, so every body goes to Jolt:
+- The host reads its own driver with `physics.driver::<HostDebris>()`, for example to get the
+  GPU buffer that the debris are drawn from.
+- The crate does not read back GPU records. The host's driver does that, and answers `pose` and
+  `state`.
+- The web package has such a driver ([web.md](web.md#draw-debris-in-flight)). The Rust crate has
+  none. Nothing in the crate runs the shader.
+
+## Write a driver
+
+A driver is a type that implements the trait `Driver` (`rust/src/driver.rs`). The trait needs
+`Any + Send`. [extending.md](extending.md#add-a-driver-in-rust) lists the steps to add a role.
+
+| Member | Needed | What it does |
+|---|---|---|
+| `name()` | yes | the name that `core/roles.json` uses |
+| `serves(&CheckedBody)` | yes | `Ok(())`, or the reason it refuses this body now |
+| `add(id, &CheckedBody)` | yes | a body enters. On an error, the driver holds nothing of it. |
+| `remove(id)` | yes | a body leaves |
+| `step(seconds)` | yes | one fixed step |
+| `pose(id)` | yes | `Option<Pose>`: the place it can give now, and whether it is `exact` |
+| `state(id)` | yes | `Option<State>`: the last state known, which another driver goes on from |
+| `stopped()` | no | the reason the driver can hold its bodies no more. `None` while it can. |
+| `take_warnings()` | no | what it lost without stopping, each told once |
+| `add_static(id, &CheckedBody)`, `remove_static(id)` | no | the static bodies that debris stop on |
+| `set_velocity`, `impulse`, `move_to`, `teleport` | no | what a game does to a body |
+
+This driver refuses every body, so every body goes to Jolt:
 
 ```rust
 use trillion3d_physics::{BodyId, CheckedBody, Config, Driver, Pose, State, debris};
@@ -510,18 +827,91 @@ pub fn config_with_a_host_driver() -> Config {
 }
 ```
 
-- The contract is the trait `Driver` in `rust/src/driver.rs`. [extending.md](extending.md#add-a-driver-in-rust) lists its members.
-- The host reads its own driver with `physics.driver::<HostDebris>()`, for example to get the
-  GPU buffer that the debris are drawn from.
-- The crate does not read back GPU records. The host's driver does that, and answers `pose` and
-  `state`.
-- The web package has such a driver ([web.md](web.md#draw-debris-in-flight)). The Rust crate has
-  none. Nothing in the crate runs the shader.
+**Register it.** Put the driver in `Config::drivers`. `Physics::new` then adds Jolt after it. The
+name must be one that a role of `core/roles.json` prefers. Today only `debris-gpu` is such a name.
+`Physics::new` gives `Error::InvalidConfig` for `jolt`, for a name given twice, and for a name that
+no role prefers.
+
+**How the world picks a driver.** For each driver that the role prefers, in order:
+
+1. The world asks `stopped()`. A reason there counts as a refusal.
+2. The world asks `serves(body)`.
+3. The first driver that answers `Ok` takes the body with `add`.
+
+If no driver answers `Ok`, `add` gives `Error::UnservedRole` with each driver and its reason. If a
+driver that the role prefers refused the body, `take_notices` gives a `Notice::Fallback`.
+
+**What `serves` must refuse.** The body that the driver gets is a `CheckedBody`: every field is
+checked, and it dereferences to `Body`. The driver refuses what it cannot do, so that the next
+driver takes the body. These are the usual cases:
+
+| The body asks for | The driver refuses it when it |
+|---|---|
+| `body.tells_contacts()` | tells no contact |
+| `body.continuous` | sweeps no body |
+| `body.sensor`, or a `body.filter()` | knows no filter or sensor |
+| a shape, or a motion | has no code for it |
+| a place | has none left |
+
+- A reason is a whole phrase for people to read.
+- `serves` runs before each `add`. `add` may check again, as the Jolt driver does.
+- A driver that cannot do `set_velocity`, `impulse`, `move_to` or `teleport` leaves the default.
+  The default answers `its driver cannot do this`. The caller gets `Error::Refused`.
+
+**`stopped`.** The world asks `stopped()` at each step and at each `add`. When it gives a reason:
+
+1. The world takes each body out of the driver. It reads `state(id)` first. Without a state, it
+   uses the state at `add`.
+2. The world adds each body to the next driver of its role, from that state.
+3. A body that no driver takes is dropped.
+4. `take_notices` gives one `Notice::Fallback` with the reason, the `moved` ids and the `dropped` ids.
+
+A stopped driver gets no more `step` calls.
+
+**`take_warnings`.** `take_notices` calls it for each driver. Each message becomes a
+`Notice::Warning` with the driver's name. Tell each message once.
+
+**`add_static` and `remove_static`.** The world calls `add_static` on every driver, for each static
+body that debris stop on. It calls `remove_static` on every driver when a static body goes. A
+`teleport` of a static body calls `remove_static`, then `add_static` again if debris still stop on
+it. A driver whose own bodies meet the static ones, such as GPU debris, keeps them for its
+collisions. Both calls have an empty default. `remove_static` may name an id that `add_static` never
+got.
+
+**`pose` and `exact`.** `Physics::pose` asks the driver that holds the body. `exact: true` means
+the body is at that place now. A driver that cannot read a moving body gives where the body
+started, with `exact: false`.
+
+Optional members, in the same `impl` as the example above:
+
+```rust,ignore
+// Fields added to `HostDebris`: `lost: Option<String>` and `notes: Vec<String>`.
+fn stopped(&self) -> Option<String> {
+    self.lost.clone()
+}
+fn take_warnings(&mut self) -> Vec<String> {
+    std::mem::take(&mut self.notes)
+}
+fn add_static(&mut self, id: BodyId, body: &CheckedBody) {
+    println!("static body {id}: {:?}", body.shape);
+}
+fn remove_static(&mut self, id: BodyId) {
+    println!("static body {id} left");
+}
+```
 
 ## Limits
 
-- No height field, and no dynamic mesh.
+What the Rust crate does not offer yet, compared with the web package:
+
+- No GPU debris driver. The crate ships the shader and the layouts only.
+- No reader for the triangles of a shape in Jolt (`shapeTriangles` on the web), and no builder for
+  the tree of a static body (`staticTree`, `addStaticTree`). A host driver builds its own.
+- Contacts, queries and joints run in the Jolt driver only. A host driver has no member for them.
 - No role other than `Prop` and `Debris` has a facade. Use raw command words.
-- No GPU debris driver in the crate.
+
+Other limits:
+
+- A dynamic mesh is refused, and so is a moving height field.
 - One world per program.
 - No Linux or Windows run has passed yet. The CI will run them.
