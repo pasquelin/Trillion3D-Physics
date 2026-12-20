@@ -19,6 +19,13 @@ namespace trillion {
 
 namespace {
 
+/// How a body of `flags` moves: swept along its step when it asks, and always when decorative. Debris
+/// are small and fast, and a triangle has no thickness: not swept, they step over the ground. Jolt
+/// sweeps a body only over the steps it moves far in for its size: a slow one costs nothing more.
+EMotionQuality motionQuality(uint32_t flags) {
+  return (flags & (CCD | DECORATIVE)) ? EMotionQuality::LinearCast : EMotionQuality::Discrete;
+}
+
 /// Words of each fixed-size command, by opcode (layout.ts); 0 for those read elsewhere.
 constexpr uint32_t SIZES[] = {0, 0, 2, 9, 9, 5, 5, 2, 4, 3, 9, 3, 4, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 5, 8};
@@ -74,7 +81,7 @@ bool add(const uint32_t *w) {
   // moves nothing; a moving one senses the bodies that do not move too.
   settings.mIsSensor = (flags & SENSOR) != 0 || !filter.physics;
   settings.mCollideKinematicVsNonDynamic = settings.mIsSensor && type == EMotionType::Kinematic;
-  settings.mMotionQuality = (flags & CCD) ? EMotionQuality::LinearCast : EMotionQuality::Discrete;
+  settings.mMotionQuality = motionQuality(flags);
   settings.mFriction = f32(w + 18);
   settings.mRestitution = f32(w + 19);
   settings.mGravityFactor = f32(w + 20);
@@ -185,11 +192,11 @@ void runOnBody(const uint32_t *w, Slot &slot, uint32_t index) {
       if (slot.soft) holdSoft(slot);
       break;
     case FLAGS: {
-      // The continuous-collision bit moves a moving rigid body's motion quality at once.
-      bool ccd = ((slot.flags ^ w[2]) & CCD) != 0;
+      // The bits that ask for a sweep move a moving rigid body's motion quality at once.
+      bool turned = motionQuality(slot.flags) != motionQuality(w[2]);
       slot.flags = w[2];
-      if (ccd && !slot.soft && bodies.GetMotionType(slot.id) != EMotionType::Static)
-        bodies.SetMotionQuality(slot.id, (slot.flags & CCD) ? EMotionQuality::LinearCast : EMotionQuality::Discrete);
+      if (turned && !slot.soft && bodies.GetMotionType(slot.id) != EMotionType::Static)
+        bodies.SetMotionQuality(slot.id, motionQuality(slot.flags));
       break;
     }
     default:  // MATERIAL
