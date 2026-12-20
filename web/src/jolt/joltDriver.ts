@@ -79,7 +79,20 @@ export async function createJoltDriver(options: JoltDriverOptions) {
   function propOf(id: number) {
     const entry = held.get(id)
     if (!entry || entry.body.meets === 'static') throw new RangeError(`no prop has the id ${id}`)
-    return { engine: engines[entry.slot], body: entry.body, state: driver.state(id) }
+    return { engine: engines[entry.slot], body: entry.body }
+  }
+  function poseOf(id: number): Pose {
+    const at = STATE * slotOf(id)
+    return {
+      position: [states[at], states[at + 1], states[at + 2]],
+      rotation: [states[at + 3], states[at + 4], states[at + 5], states[at + 6]],
+      exact: true,
+    }
+  }
+  /** Notes where the body in `slot` is. */
+  function setPlace(slot: number, position: ArrayLike<number>, rotation: ArrayLike<number>) {
+    states.set(position, STATE * slot)
+    states.set(rotation, STATE * slot + 3)
   }
   /** The slot of a dynamic body, refused to `act` otherwise. */
   function dynamicSlot(act: string, id: number) {
@@ -126,9 +139,11 @@ export async function createJoltDriver(options: JoltDriverOptions) {
       if (id !== undefined && id !== added) warn(`Jolt refused the shape of the body ${id}`)
     return added !== undefined && refused.includes(added)
   }
-  const joints = createJoints(commands, propOf)
+  const joints = createJoints(commands, propOf, poseOf)
   const queries = createQueries({
-    ...{ module, bodyOf, engineOf: (id: number) => propOf(id).engine },
+    module,
+    bodyOf,
+    engineOf: (id) => propOf(id).engine,
     flush: () => void (commands.length && run(0)),
   })
 
@@ -156,8 +171,7 @@ export async function createJoltDriver(options: JoltDriverOptions) {
       engines[slot] = slot | (generation << GENERATION_SHIFT)
       owners[slot] = id
       asleep[slot] = Number(body.asleep || body.motion === 'static')
-      states.set(body.position, STATE * slot)
-      states.set(body.rotation, STATE * slot + 3)
+      setPlace(slot, body.position, body.rotation)
       held.set(id, { slot, body })
       commands.add(engines[slot], body)
       if (body.motion === 'dynamic' && !body.asleep)
@@ -180,29 +194,22 @@ export async function createJoltDriver(options: JoltDriverOptions) {
         commands.moveKinematic(slotOf(id), position, rotation)
       run(seconds)
       // Jolt writes no place for a kinematic body: it is where it was sent.
-      for (const [id, { position, rotation }] of sent) {
-        states.set(position, STATE * slotOf(id))
-        states.set(rotation, STATE * slotOf(id) + 3)
-      }
+      for (const [id, { position, rotation }] of sent) setPlace(slotOf(id), position, rotation)
       sent.clear()
       contacts = newer
       newer = []
     },
-    pose(id: number): Pose {
-      const at = STATE * slotOf(id)
-      return {
-        position: [states[at], states[at + 1], states[at + 2]],
-        rotation: [states[at + 3], states[at + 4], states[at + 5], states[at + 6]],
-        exact: true,
-      }
-    },
+    pose: poseOf,
     state(id: number) {
       const slot = slotOf(id),
         field = (at: number, count: number) =>
           Array.from(states.subarray(STATE * slot + at, STATE * slot + at + count))
       return {
-        ...{ position: field(0, 3), rotation: field(3, 4) },
-        ...{ linear: field(7, 3), angular: field(10, 3), asleep: asleep[slot] === 1 },
+        position: field(0, 3),
+        rotation: field(3, 4),
+        linear: field(7, 3),
+        angular: field(10, 3),
+        asleep: asleep[slot] === 1,
       }
     },
     setVelocity(id: number, linear: ArrayLike<number>, angular?: ArrayLike<number>) {
@@ -227,18 +234,17 @@ export async function createJoltDriver(options: JoltDriverOptions) {
         turn = unit('rotation', rotation, 4)
       sent.delete(id)
       commands.teleport(slot, place, turn)
-      states.set(place, STATE * slot)
-      states.set(turn, STATE * slot + 3)
+      setPlace(slot, place, turn)
     },
     /** Sends a kinematic body to a place, which it reaches as the next step ends, pushing what is in
      *  its way; no `rotation` keeps its turn. It then stays there. */
     moveTo(id: number, position: ArrayLike<number>, rotation?: ArrayLike<number>) {
-      const { body, state } = propOf(id)
+      const { body } = propOf(id)
       if (body.motion !== 'kinematic')
         throw new Error(`moveTo: a ${body.motion} body is not kinematic`)
       sent.set(id, {
         position: numbers('position', position, 3),
-        rotation: unit('rotation', rotation ?? state.rotation, 4),
+        rotation: unit('rotation', rotation ?? poseOf(id).rotation, 4),
       })
     },
     /** The bodies that began or ceased to touch in the last step, where one of the two asked for its

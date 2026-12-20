@@ -43,7 +43,7 @@ function fieldWords({ samples, scale, heights, holes }: Extract<Shape, { type: '
   data.set([samples, 1])
   floats.set([NaN, NaN], 2)
   floats.set(heights, 4)
-  holes &&
+  if (holes)
     data.set(
       Array.from(holes, (hole) => (hole ? HEIGHT_FIELD_HOLE : 0)),
       4 + samples ** 2,

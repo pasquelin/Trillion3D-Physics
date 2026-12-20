@@ -2,6 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { CommandWriter } from '../src/jolt/commands.ts'
 import { OP } from '../src/jolt/layout.ts'
 import { DEFAULT_BUDGET, openJolt } from '../src/jolt/module.ts'
 
@@ -33,9 +34,9 @@ function movedBoxState(halfExtents: readonly number[], position: readonly number
 }
 /** The command that restores `state` under `HANDLE`. */
 function restored(state: Uint8Array) {
-  const padded = new Uint8Array(Math.ceil(state.length / 4) * 4)
-  padded.set(state)
-  return Uint32Array.of(OP.restore, HANDLE, state.length, ...new Uint32Array(padded.buffer))
+  const commands = new CommandWriter()
+  commands.put([OP.restore, HANDLE, state.length], [], state)
+  return commands.take()
 }
 const cookedBox = (halfExtents: readonly number[]) => restored(boxState(halfExtents))
 const open = () =>

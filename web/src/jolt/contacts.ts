@@ -31,7 +31,11 @@ export function readContacts(words: Uint32Array, bodyOf: (engine: number) => num
     if (type === EVENT.end) contacts.push({ type: 'leave', a, b })
     else if (type === EVENT.begin || type === EVENT.overlap)
       contacts.push({
-        ...{ type: 'enter', a, b, passes: type === EVENT.overlap, impulse: floats[at + 3] },
+        type: 'enter',
+        a,
+        b,
+        passes: type === EVENT.overlap,
+        impulse: floats[at + 3],
         point: [floats[at + 4], floats[at + 5], floats[at + 6]],
       })
   }

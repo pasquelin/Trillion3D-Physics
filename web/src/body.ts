@@ -87,7 +87,10 @@ export function bodyFrom(
   const channel = sensor ? CHANNEL.sensor : motion === 'static' ? CHANNEL.static : CHANNEL.moving
   const [linearLoss, angularLoss] = options.damping ?? [0.01, 0]
   return {
-    ...{ role, meets, motion, shape: checkedShape(options.shape) },
+    role,
+    meets,
+    motion,
+    shape: checkedShape(options.shape),
     position: numbers('position', options.position, 3),
     rotation: unit('rotation', options.rotation ?? [0, 0, 0, 1], 4),
     linear: numbers('linear', options.linear ?? [0, 0, 0], 3),
@@ -106,7 +109,8 @@ export function bodyFrom(
       true,
     ),
     continuous: options.continuous ?? false,
-    ...{ sensor, contacts: sensor || (options.contacts ?? false) },
+    sensor,
+    contacts: sensor || (options.contacts ?? false),
     filter: checkedFilter(options.filter ?? { channel }),
   }
 }

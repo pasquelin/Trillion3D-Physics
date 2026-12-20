@@ -93,12 +93,13 @@ export function createWorld(options: WorldOptions) {
 
   /** The act `name` of the driver of body `id`, refused where the body takes none. */
   function act<K extends 'setVelocity' | 'impulse' | 'teleport'>(id: number, name: K) {
-    const { body, driver } = entryOf(id),
+    const entry = entryOf(id),
+      { body, driver } = entry,
       call = driver[name]
     // On every driver alike: a game written on a host without a GPU runs the same on one with it.
     if (body.meets === 'static' || !call)
       throw new Error(`${name}: a "${body.role}" body moves by itself once added`)
-    return { body, call: call.bind(driver) as NonNullable<Driver[K]> }
+    return { entry, call: call.bind(driver) as NonNullable<Driver[K]> }
   }
 
   return {
@@ -144,15 +145,16 @@ export function createWorld(options: WorldOptions) {
     },
     /** Puts a body elsewhere at once, its speed kept. */
     teleport(id: number, position: ArrayLike<number>, rotation?: ArrayLike<number>) {
-      const { body, call } = act(id, 'teleport')
-      const turn = rotation ?? entryOf(id).driver.pose(id).rotation
+      const { entry, call } = act(id, 'teleport'),
+        { body, driver } = entry,
+        turn = rotation ?? driver.pose(id).rotation
       call(id, position, turn)
       if (body.motion !== 'static') return
       const there = { ...body, position, rotation: turn }
-      entryOf(id).body = there
-      for (const driver of drivers) {
-        driver.removeStatic?.(id)
-        driver.addStatic?.(id, there)
+      entry.body = there
+      for (const other of drivers) {
+        other.removeStatic?.(id)
+        other.addStatic?.(id, there)
       }
     },
     dispose() {

@@ -21,7 +21,7 @@ export function fakeDriver(name: string, serves: Driver['serves'] = () => true) 
     },
     step: () => void driver.steps++,
     pose: (id: number) => ({
-      position: [...Array.from(of(id).position)] as [number, number, number],
+      position: Array.from(of(id).position) as [number, number, number],
       rotation: [0, 0, 0, 1] as [number, number, number, number],
       exact: false,
     }),
