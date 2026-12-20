@@ -5,17 +5,11 @@ import { from, numbers, unit } from '../../web/src/check.ts'
 import type { Driver, Pose } from '../../web/src/driver.ts'
 import { GRAVITY, PENETRATION_SLOP, RESTITUTION_THRESHOLD } from '../../web/src/settings.ts'
 import { createDebrisGpu } from './debrisGpu.ts'
-import {
-  DEBRIS_AT,
-  DEBRIS_BODY_FLOATS,
-  DEBRIS_STATE,
-  STATIC_NODE_WORDS,
-  STATIC_TRIANGLE_FLOATS,
-} from './debrisLayout.ts'
+import { DEBRIS_AT, DEBRIS_BODY_FLOATS, DEBRIS_STATE } from './debrisLayout.ts'
 import { createDebrisReader } from './debrisReader.ts'
 import { debrisShape, steady, touches, writeDebris } from './debrisRecord.ts'
 import { staticTriangles } from './staticTriangles.ts'
-import { staticTree, type StaticTree } from './staticWorld.ts'
+import { countsOf, staticTree, type StaticTree } from './staticWorld.ts'
 
 export const DEBRIS_DRIVER = 'debris-gpu'
 
@@ -56,8 +50,7 @@ function wholeMetres(at: ArrayLike<number>): readonly number[] {
 
 /** `tree` if its buffers hold whole nodes and whole triangles: one already transferred holds none. */
 function wholeTree(tree: StaticTree): StaticTree {
-  const nodes = tree.nodes.byteLength / (4 * STATIC_NODE_WORDS),
-    triangles = tree.triangles.length / STATIC_TRIANGLE_FLOATS
+  const { nodes, triangles } = countsOf(tree)
   if (!(nodes && triangles) || !Number.isInteger(nodes) || !Number.isInteger(triangles))
     throw new RangeError(`a static tree of ${nodes} nodes and ${triangles} triangles is not whole`)
   return tree
@@ -167,7 +160,7 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
       const slot = free.pop() ?? used++
       const position = Array.from(body.position, (v, a) => v - origin[a])
       writeDebris(records, slot, { ...body, position })
-      gpu.write(slot, recordOf(slot).slice())
+      gpu.write(slot, recordOf(slot))
       held.set(id, { slot, body, rests: body.asleep, since: reader.copies(), from: origin })
       if (body.asleep) return
       flying++
@@ -178,7 +171,7 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
       held.delete(id)
       free.push(slot)
       if (!rests) flying--
-      gpu.write(slot, recordOf(slot).fill(0).slice())
+      gpu.write(slot, recordOf(slot).fill(0))
     },
     addStatic(id: number, { shape, position, rotation, friction, restitution }: Body) {
       const triangles = staticTriangles(shape)

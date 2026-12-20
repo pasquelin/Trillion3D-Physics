@@ -8,25 +8,23 @@ function functionAt(source: string, at: number) {
   return source.slice(at, end + 1)
 }
 
-/** The text of the functions `names` in a shader: each from its header to its closing brace. */
-const functionsOf = (source: string, names: string[]) =>
-  names
-    .map((name) => {
-      const header = new RegExp(`fn ${name}\\(`).exec(source)
-      if (!header) throw new Error(`no function ${name}`)
-      return functionAt(source, header.index)
-    })
-    .join('\n')
-
-/** The text of the functions `names` and of every function of `source` they call, through each
- *  other, but those `bound` already defines: a test names only the entries it runs, never the
- *  call graph under them. */
-export function reachedFunctions(source: string, names: string[], bound: object) {
-  const declared = new Set([...source.matchAll(/\bfn (\w+)\(/g)].map((match) => match[1]))
-  const reached = [...new Set(names)]
-  for (let i = 0; i < reached.length; i++)
-    for (const [, called] of functionsOf(source, [reached[i]]).matchAll(/\b(\w+)\(/g))
-      if (declared.has(called) && !(called in bound) && !reached.includes(called))
-        reached.push(called)
-  return functionsOf(source, reached)
+/** The text of each of the functions `names` and of every function of `source` they call, through
+ *  each other: a test names only the entries it runs, never the call graph under them. */
+export function reachedFunctions(source: string, names: readonly string[]) {
+  const declared = new Map(
+    [...source.matchAll(/\bfn (\w+)\(/g)].map((header): [string, string] => [
+      header[1],
+      functionAt(source, header.index),
+    ]),
+  )
+  const reached = new Map<string, string>()
+  const pending = [...names]
+  for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
+    if (reached.has(name)) continue
+    const text = declared.get(name)
+    if (text === undefined) throw new Error(`no function ${name}`)
+    reached.set(name, text)
+    for (const [, called] of text.matchAll(/\b(\w+)\(/g)) if (declared.has(called)) pending.push(called)
+  }
+  return [...reached.values()]
 }
