@@ -71,7 +71,7 @@ is dropped. The page is told once, with the moved and the dropped ids.
 - What a driver cannot do it refuses at `add`, through `serves`. It never does it wrongly in silence.
 - The world refuses `setVelocity`, `impulse` and `teleport` on a body of a role that meets `static`,
   on every driver. The same game then runs with a GPU and without one.
-- A driver added later (a neural cloth, a capsule crowd) is one folder and one name in `roles.json`.
+- A driver added later (a neural cloth, a capsule crowd) is one folder, one name in `roles.json`, and one line in `createPhysics`.
   [extending.md](extending.md) gives the steps.
 
 ## Debris

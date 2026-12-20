@@ -5,7 +5,7 @@ Three kinds of change exist. Pick the smallest one that fits.
 | You want | You add | Files |
 |---|---|---|
 | A new kind of body, run by an existing driver | a role | `core/roles.json` |
-| A new engine for a role | a driver | one folder in `drivers/`, one name in `roles.json` |
+| A new engine for a role | a driver | one folder in `drivers/`, one name in `roles.json`, one line in `createPhysics` |
 | A new feature inside Jolt, that a build may leave out | a Jolt module | `drivers/jolt/`, `modules.h`, `CMakeLists.txt` |
 
 Rules for all three:
@@ -28,7 +28,7 @@ A role with `meets: static` cannot be a static body. `add` throws a `RangeError`
 crate answers `Error::InvalidBody`.
 
 **In Rust:** `core/roles.rs` becomes the enum `Role` of the crate, and `Role::ALL` lists the new
-role. The role is still refused. `Jolt::serves` (`rust/src/jolt/mod.rs`) takes `Prop` and `Debris`
+role. The role is still refused. `Jolt::serves` (`rust/src/jolt/driver.rs`) takes `Prop` and `Debris`
 only, and refuses every other role with `this crate has no page for the role ... yet`. A new role
 that Jolt runs needs a change in `Jolt::serves`, and in the command words that `Words::add`
 (`rust/src/jolt/words.rs`) writes. Raw command words reach the role meanwhile
@@ -43,10 +43,11 @@ A driver is an object that holds the contract of `web/src/driver.ts`.
 | `name` | yes | the name that `roles.json` uses |
 | `serves(body)` | yes | answers `true`, or the reason it refuses this body now, in words |
 | `add(id, body)`, `remove(id)` | yes | a body enters or leaves |
-| `step(seconds)` | yes | one fixed step |
+| `step(seconds, encoder?)` | yes | one fixed step. A driver on a GPU records it in `encoder`, where the host gives one, and submits nothing. Any other driver leaves `encoder` alone. |
 | `pose(id)` | yes | `{ position, rotation, exact }`: the place it can give now, and whether it is exact |
 | `state(id)` | yes | the last known state, as a `BodyState`: what another driver goes on from |
 | `dispose()` | yes | frees everything |
+| `submitted()` | no | told once the host submitted the encoder it gave `step`. A driver on a GPU maps its read-back only then. |
 | `stopped()` | no | the reason the driver can hold its bodies no more; `undefined` while it can |
 | `addStatic(id, body)`, `removeStatic(id)` | no | the static bodies, told to a driver that does not simulate them and whose own bodies meet them |
 | `setVelocity`, `impulse`, `teleport` | no | what a game does to a body. When absent, the body moves by itself once added. |

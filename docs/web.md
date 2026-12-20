@@ -8,7 +8,9 @@ WebAssembly module, and debris on the host's GPU when the host gives a device.
 - The package is not published on npm. Build it from a clone.
 - The facade handles the roles `prop` and `debris`. Other roles are refused ([roles.md](roles.md)).
 - Jolt runs on the calling thread. The package does not start a worker.
-- No browser has loaded the package yet. The GPU proof passes from this repository, in Node on an Apple M2 Max.
+- The Trillion3D web engine has loaded the package in Chrome, GPU debris included. The built npm
+  package has not yet been loaded alone in a browser. The GPU proof passes from this repository, in
+  Node on an Apple M2 Max.
 
 ## Build
 
@@ -31,9 +33,10 @@ npm test             # unit tests, on the Jolt module in web/build
 
 | Import | What it gives |
 |---|---|
-| `trillion3d-physics` | `createPhysics`, `createWorld`, `ROLES`, `route`, `UnservedRoleError`, the types |
-| `trillion3d-physics/jolt` | the Jolt driver, `CommandWriter`, `OP` and the other layout constants, `openJolt` |
-| `trillion3d-physics/debris-gpu` | the GPU debris driver, its record layout and its WGSL program |
+| `trillion3d-physics` | `createPhysics`, `createWorld`, `CHANNEL`, `ROLES`, `route`, `UnservedRoleError`, the types (`Body`, `Driver`, `Filter`, `Contact`, `Hit`, `World` and others) |
+| `trillion3d-physics/jolt` | `createJoltDriver`, `JOLT_DRIVER`, `CommandWriter`, `OP` and the other layout constants, `openJolt`, `DEFAULT_BUDGET` |
+| `trillion3d-physics/debris-gpu` | `createDebrisDriver`, `DEBRIS_DRIVER`, `createDebrisGpu`, `debrisRefusal`, the record layout (`DEBRIS_AT`, `DEBRIS_BODY_FLOATS`, `DEBRIS_STATE`, `DEBRIS_SHAPE`, `DEBRIS_STEP_AT`, `DEBRIS_BODY_WGSL`), `DEBRIS_STEP_PROGRAM`, `debrisShape`, `writeDebris`, `staticTriangles`, `staticTree`, `worldTree` |
+| `trillion3d-physics/debris-gpu/worker` | `staticTree` and the types of its tree, with no WebGPU code, for a worker |
 | `trillion3d-physics/joltPhysics.wasm` | the Jolt module file |
 
 ## Create a world
@@ -62,6 +65,10 @@ file. In a browser it calls `fetch`. Pass `wasm` (the bytes of the module) to lo
 | `onFallback` | told when bodies do not run where their role prefers | none |
 
 The library never opens a GPU device. It uses the one you give, and never closes it.
+
+- `gravity` must be three finite numbers. Else `createPhysics` throws a `RangeError`.
+- A shape too large for `memoryBytes` throws a `RangeError` at `add`. The world goes on without
+  that body.
 
 ## Add bodies
 
@@ -108,6 +115,7 @@ const { position, rotation, exact } = physics.pose(ball)
 ```
 
 - `physics.step(seconds, encoder?)` runs one fixed step of every driver. The default is 1/60 s.
+  `seconds` must be above 0 and finite. Else `step` throws a `RangeError` before it does anything.
   The optional `encoder` is for the GPU driver ([below](#record-the-gpu-step-in-your-own-encoder)).
 - `physics.pose(id)` answers `{ position, rotation, exact }`. `position` is in metres. `rotation` is
   a unit quaternion `x, y, z, w`.
@@ -143,6 +151,9 @@ physics.submitted()
 - When no debris flies, the GPU driver records nothing. `submitted()` is then still safe to call.
 
 ## Act on a body
+
+The calls below write commands. The commands wait for the next step. When they pass 1 048 576 words,
+the library runs them at once, without a step. Time does not move.
 
 | Call | Effect |
 |---|---|
@@ -322,7 +333,7 @@ physics.removeJoint(hinge)
   bodies first: the joint holds them where they are.
 - `limits` is `[least, most]`. The range must hold 0: `least` is 0 or less, `most` is 0 or more.
   The bounds are rad for a hinge (within a half turn) and m for a slider. Without `limits`, a
-  hinge turns within a half turn each way, and a slider slides without bound.
+  hinge turns without end, and a slider slides without bound.
 - `motor` is `{ type, target, maxForce? }`. `velocity` drives to a speed (rad/s or m/s).
   `position` holds a place (rad or m). Both are for `a` as seen from `b`. A `position` target of a
   hinge is within a half turn.
@@ -364,7 +375,7 @@ if (debris) {
 - `DEBRIS_STATE` gives `empty` (0), `awake` (1), `asleep` (2) and `paused` (3). Both tables come
   from `trillion3d-physics/debris-gpu`.
 - Bind `records` in your own render pass on the same device. The WGSL text of a record is
-  `DEBRIS_BODY_WGSL` in `drivers/debris-gpu/debrisLayout.ts`.
+  `DEBRIS_BODY_WGSL`. Import it from `trillion3d-physics/debris-gpu`.
 - A body that fell back to Jolt has no slot. Read its `pose`, which is exact.
 
 ### The previous pose
@@ -413,7 +424,7 @@ the body. The game is told once per reason through `onFallback`.
 | No `gpu` option | at the first `add` of a debris body: `the host gave no GPU device` |
 | The GPU driver fails to start | at the first `add` of a debris body: the error message is the reason |
 | A debris shape other than box, sphere, capsule: a cylinder, a hull, a compound | at `add`, for that body only |
-| A debris body with `continuous`, or with `contacts` | at `add`, for that body only: the GPU step sweeps no body and tells no contact |
+| A debris body with `continuous`, or with `contacts` | at `add`, for that body only: the GPU driver refuses it itself, because its step sweeps no body and tells no contact |
 | The GPU driver is full | at `add`, for that body only |
 | A static shape with no triangles: a hull of points that bound no volume, or a compound that holds one | the GPU driver stops; all debris go to Jolt |
 | The device has no room for the static world (a buffer over what the device binds) | the GPU driver stops; all debris go to Jolt |
@@ -428,6 +439,10 @@ const physics = await createPhysics({
 })
 ```
 
+- The GPU driver refuses `contacts` and `continuous` itself, in `serves`. It ignores a static body
+  that debris pass through (a sensor, or a channel that stops no moving body).
+- The GPU driver keeps the `gravity` array you gave it. To change the gravity, write the array, then
+  move the view with `setView`.
 - `moved` lists the ids that went on in Jolt, from their last known state. A body that was flying
   restarts from the last state the package read back, up to a quarter of a second old.
 - `dropped` lists the ids no other driver could take. Those bodies are gone.
@@ -471,8 +486,9 @@ console.log(triangles.length / 9, 'triangles')
 
 ### A static tree built in a worker
 
-`addStatic` builds the tree of a static body on the calling thread. A large mesh then delays a frame.
-Build that tree in a worker, and give it to a debris driver you made with `createDebrisDriver`.
+`world.add` of a static body builds its tree on the calling thread. A large mesh then delays a frame.
+`physics.gpuDebris` has no `addStaticTree`. The method is for a host that drives a debris driver
+itself, made with `createDebrisDriver`. That host builds the tree in a worker.
 
 ```ts
 // In the worker. This entry holds no WebGPU code.
@@ -492,6 +508,7 @@ driver.addStaticTree(id, tree)
 - A tree holds one placed body. Build another tree for each copy, and when the body moves.
 - `staticTree` gives nothing for a body whose triangles all have no area. Then add nothing.
 - The driver keeps the buffers of the tree. `removeStatic(id)` takes the body out.
+- `addStaticTree` with an id already taken replaces the old tree.
 - `addStaticTree` throws a `RangeError` for buffers that hold no whole node or triangle, such as
   buffers you already transferred.
 

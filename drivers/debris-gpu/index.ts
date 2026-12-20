@@ -5,6 +5,7 @@ export type { DebrisGpu, DebrisWorldStep } from './debrisGpu.ts'
 export {
   DEBRIS_AT,
   DEBRIS_BODY_FLOATS,
+  DEBRIS_BODY_WGSL,
   DEBRIS_SHAPE,
   DEBRIS_STATE,
   DEBRIS_STEP_AT,
