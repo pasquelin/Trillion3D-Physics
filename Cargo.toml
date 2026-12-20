@@ -2,7 +2,7 @@
 # this one builds Jolt, `drivers/jolt` and `CMakeLists.txt` from source. Its Rust is all in `rust/`.
 [package]
 name = "trillion3d-physics"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.86"
 license = "MIT"
