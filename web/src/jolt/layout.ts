@@ -3,7 +3,7 @@
 // what each command carries; `test/layout.test.ts` holds these numbers to it.
 
 /** The digest of the layouts: a module built from others is refused. */
-export const LAYOUT_DIGEST = 3720234150
+export const LAYOUT_DIGEST = 2444572372
 
 /** Command opcodes, the first word of each command. */
 export const OP = {
