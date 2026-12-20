@@ -2,38 +2,62 @@
 
 # Trillion3D Physics
 
-### One physics library for games: each object names its role, and the library picks the engine that runs it. MIT, for the web and for native code.
+### One physics library for games. Each body names its role. The library picks the engine. MIT, for the web and for Rust.
 
+[![CI](https://github.com/pasquelin/Trillion3D-Physics/actions/workflows/ci.yml/badge.svg)](https://github.com/pasquelin/Trillion3D-Physics/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/trillion3d-physics?color=2b2d30&logo=npm&logoColor=cb3837)](https://www.npmjs.com/package/trillion3d-physics)
+[![crates.io](https://img.shields.io/crates/v/trillion3d-physics?color=2b2d30&logo=rust&logoColor=e43716)](https://crates.io/crates/trillion3d-physics)
+[![docs.rs](https://img.shields.io/docsrs/trillion3d-physics?color=2b2d30&logo=docsdotrs&logoColor=white)](https://docs.rs/trillion3d-physics)
 [![License](https://img.shields.io/badge/license-MIT-2b2d30)](#licence)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-2b2d30?logo=cplusplus&logoColor=659ad2)](#building)
 [![WebAssembly](https://img.shields.io/badge/WebAssembly-SIMD-2b2d30?logo=webassembly&logoColor=654ff0)](#the-web-module)
 
-**[Site](https://www.trillion3d.com)** · **[Engine](https://github.com/pasquelin/Trillion3D)** · **[Issues](https://github.com/pasquelin/Trillion3D-Physics/issues)**
+**[Site](https://www.trillion3d.com)** · **[npm](https://www.npmjs.com/package/trillion3d-physics)** · **[crates.io](https://crates.io/crates/trillion3d-physics)** · **[Engine](https://github.com/pasquelin/Trillion3D)** · **[Issues](https://github.com/pasquelin/Trillion3D-Physics/issues)**
 
 </div>
 
 ---
 
-Trillion3D Physics runs rigid bodies, and other kinds of bodies, behind one small interface. Any
-engine can use it. It does not need the Trillion3D engine. It does not need one GPU maker.
+Trillion3D Physics runs rigid bodies behind one small interface. Any game engine can use it. It
+does not need the Trillion3D engine. It does not need one GPU maker.
 
-A game adds a body and gives it a **role**: `prop`, `debris`, `character` and so on. The **router**
-reads the role and picks a **driver**. A driver is the code that runs one physics engine. The game
-never names a driver.
+A game adds a body and gives it a **role**: `prop`, `debris` and so on. The **router** reads the
+role and picks a **driver**. A driver is the code that runs one physics engine. The game never
+names a driver.
+
+## Where to start
+
+| You want to… | Read |
+|---|---|
+| Use the library in a web page | [Install](#install), then [Start on the web](#start-on-the-web) |
+| Use the library in Rust | [Install](#install), then [Start in Rust](#start-in-rust) |
+| Know what each role does | [docs/roles.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/roles.md) |
+| Add a role, a driver or a module | [docs/extending.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/extending.md) |
+| Change the library | [Building](#building) and [CONTRIBUTING.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/CONTRIBUTING.md) |
 
 ## What it brings
 
-- **One interface, many engines.** [Jolt Physics](https://github.com/jrouwe/JoltPhysics) is the driver of
+- **One interface, many engines.** [Jolt Physics](https://github.com/jrouwe/JoltPhysics) serves
   every role. A second driver runs debris on the GPU. A new driver is one folder, one name in
-  `core/roles.json`, and one line in `createPhysics` ([docs/extending.md](docs/extending.md)).
+  `core/roles.json`, and one line in `createPhysics` ([docs/extending.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/extending.md)).
 - **A fallback that keeps the game running.** Without a GPU device, or after the device is lost,
   debris go on in Jolt. The game gets one report with the reason.
 - **One batched call per step.** Jolt sits behind a flat C API. One `jolt_step` call reads a buffer
-  of command words and writes a buffer of poses. The cost of the boundary does not grow with the
+  of command words and writes a buffer of poses. The cost of the call does not grow with the
   number of bodies.
-- **Modules you can leave out.** `-DRAGDOLL=OFF` builds Jolt without the ragdoll. The other modules
-  are unchanged. The Rust crate has the feature `ragdoll`, on by default.
-- **Jolt stays unmodified.** `JoltPhysics/` is the pinned upstream. This repository adds code beside it.
+- **Modules you can leave out.** `-DRAGDOLL=OFF` builds Jolt without the ragdoll. The Rust crate
+  has the feature `ragdoll`, on by default.
+- **Jolt stays unmodified.** `JoltPhysics/` is the pinned upstream. This repository adds code
+  beside it.
+
+## Install
+
+| Target | Command | Needs |
+|---|---|---|
+| Web | `npm install trillion3d-physics` | Node 22.18 or newer, or a browser with WebAssembly. |
+| Rust | `cargo add trillion3d-physics` | Rust 1.86 or newer, CMake 3.20 or newer, a C++17 compiler. |
+
+Then read [Start on the web](#start-on-the-web) or [Start in Rust](#start-in-rust).
 
 ## Roles
 
@@ -41,13 +65,23 @@ never names a driver.
 |---|---|---|---|---|
 | `prop` | `jolt` | Rigid bodies of any size, static or dynamic. | Yes: box, sphere, capsule, cylinder, hull, compound, mesh (never dynamic), static height field. Also kinematic bodies, contacts, collision filters, queries and joints. | Yes: box, sphere, capsule, cylinder, hull, compound, mesh (never dynamic), static height field. Also kinematic bodies, contacts, collision filters, queries and joints. |
 | `debris` | `debris-gpu` (`jolt`) | Thousands of small bodies that meet only the static world, stepped on the GPU. | Yes: box, sphere, capsule. Needs a host GPU device for the GPU driver. | Yes: box, sphere, capsule, cylinder, hull, compound, on Jolt, which sweeps every debris body. The crate has no GPU driver: the host writes it. |
-| `character`, `ragdoll`, `vehicle`, `wall`, `cloth`, `hair`, `crowd` | `jolt` | Jolt has the code for them. | No. The facade refuses them. Raw command words reach them ([docs/roles.md](docs/roles.md)). | No. Same as the web. |
+| `character`, `ragdoll`, `vehicle`, `wall`, `cloth`, `hair`, `crowd` | `jolt` | Jolt has the code for them. | No. The facade refuses them. Raw command words reach them ([docs/roles.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/roles.md)). | No. Same as the web. |
 
-The table of roles is `core/roles.json`. A script prints it for TypeScript, C++ and Rust.
+The file `core/roles.json` holds the table of roles. A script prints it for TypeScript, C++
+and Rust.
+
+## Drivers
+
+A driver runs the bodies of the roles it serves. The router tries the drivers of a role in order.
+
+| Driver | Where | What it runs |
+|---|---|---|
+| `jolt` | `drivers/jolt/` | Jolt Physics. It serves every role. It is the fallback. |
+| `debris-gpu` | `drivers/debris-gpu/` | Debris stepped on the host's WebGPU device. Web only. |
 
 ## Measured numbers
 
-The numbers below cover the `debris` role only, on one GPU. Other GPU makers are not measured.
+These numbers cover the `debris` role only, on one GPU. Other GPU makers are not measured.
 
 - **Machine and method:** Apple M2 Max, three runs on a quiet machine.
 - **Where:** the web engine's worktree, before the code moved to this repository.
@@ -64,17 +98,22 @@ bodies came to rest. None ended under the floor.
 
 These debris meet the static world only, on both drivers. They do not meet each other.
 
-These numbers were taken before the changes of issue 2: the previous pose in each record, the two-level
-tree, the triangles of round shapes, the origin and the pause. The current version is not measured yet.
+The measures came before the changes of issue 2. These changes are the previous pose in each
+record, the two-level tree, the triangles of round shapes, the origin and the pause. The current
+version is not measured yet.
 
 The GPU proof (`npm run test:gpu`) passes from this repository on the same machine, in Node. No
-browser has loaded the package yet.
+browser has loaded the npm package alone yet.
 
 ## Start on the web
 
 The package `trillion3d-physics` is in `web/`. Install it with `npm install trillion3d-physics`.
-It needs Node 22.18 or newer. To change the library, build it from a clone. First build the Jolt
-module with emscripten ([The web module](#the-web-module)). Then build the package:
+It needs Node 22.18 or newer.
+
+To change the library, build the package from a clone:
+
+1. Build the Jolt module with emscripten ([The web module](#the-web-module)).
+2. Build the package:
 
 ```sh
 cd web
@@ -82,10 +121,10 @@ npm install
 npm run build        # writes web/build/, with joltPhysics.wasm inside
 ```
 
-The build reads `build/joltPhysics/joltPhysics.wasm` at the repository root. Run `npm run build -- --wasm <path>` to
-use another file.
+The build reads `build/joltPhysics/joltPhysics.wasm` at the repository root. To use another file,
+run `npm run build -- --wasm <path>`.
 
-Then add a body, step the world, and read its pose:
+To use the package, add a body, step the world and read its pose:
 
 ```ts
 import { createPhysics } from 'trillion3d-physics'
@@ -98,25 +137,25 @@ for (let k = 0; k < 180; k++) physics.step() // one step is 1/60 s
 console.log(physics.pose(ball)) // { position, rotation, exact }
 ```
 
-The web facade handles `prop` and `debris` today. Jolt runs on the calling thread. Read
-[docs/web.md](docs/web.md) for the kinematic bodies, contacts, filters, queries, joints, the GPU
-debris, the fallback and the errors.
+The web facade handles `prop` and `debris` today. Jolt runs on the calling thread. For the
+kinematic bodies, contacts, filters, queries, joints, GPU debris, fallback and errors, read
+[docs/web.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/web.md).
 
 ## Start in Rust
 
-The crate `trillion3d-physics` is at the root of this repository, and its Rust code is in `rust/`.
-Install it from crates.io with `cargo add trillion3d-physics`, or write
+The crate `trillion3d-physics` is at the root of this repository. Its Rust code is in `rust/`.
+Install it from crates.io with `cargo add trillion3d-physics`. Or write
 `trillion3d-physics = "0.1"` in `[dependencies]`. It needs Rust 1.86 or newer, CMake 3.20 or newer
 and a C++17 compiler. On x86-64, the CPU needs AVX2.
 
-To change the library, build it from a clone with its Jolt submodule, and use it by path:
+To change the library, clone it with its Jolt submodule. Then use the clone by path:
 
 ```toml
 [dependencies]
 trillion3d-physics = { path = "../Trillion3D-Physics" }
 ```
 
-Then add a body, step the world, and read its pose:
+To use the crate, add a body, step the world and read its pose:
 
 ```rust
 use trillion3d_physics::{Body, Config, Motion, Physics, STEP, Shape};
@@ -143,19 +182,18 @@ fn main() -> Result<(), trillion3d_physics::Error> {
 ```
 
 The Rust facade handles `prop` and `debris` today. A program holds one world. The crate has no GPU
-driver: the host writes it. Read [docs/rust.md](docs/rust.md) for the requirements, the errors and
-the raw command words.
+driver: the host writes it. For the requirements, errors and raw command words, read [docs/rust.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/rust.md).
 
 ## Documentation
 
 | File | Content |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | Roles, router, driver contract, Jolt modules. |
-| [docs/roles.md](docs/roles.md) | One section per role: driver, support, limits. |
-| [docs/web.md](docs/web.md) | The web package, step by step. |
-| [docs/rust.md](docs/rust.md) | The Rust crate, step by step. |
-| [docs/extending.md](docs/extending.md) | Add a role, a driver or a Jolt module. |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Rules for a change. |
+| [docs/architecture.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/architecture.md) | Roles, router, driver contract, Jolt modules. |
+| [docs/roles.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/roles.md) | One section per role: driver, support, limits. |
+| [docs/web.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/web.md) | The web package, step by step. |
+| [docs/rust.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/rust.md) | The Rust crate, step by step. |
+| [docs/extending.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/extending.md) | Add a role, a driver or a Jolt module. |
+| [CONTRIBUTING.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/CONTRIBUTING.md) | Rules for a change. |
 
 ## What Jolt gets from this repository
 
@@ -183,7 +221,7 @@ printed from it and are never edited here.
 
 ## Building
 
-Requirements: CMake 3.20 or newer, a C++17 compiler, and the Jolt submodule:
+A build needs CMake 3.20 or newer, a C++17 compiler and the Jolt submodule:
 
 ```sh
 git clone --recurse-submodules https://github.com/pasquelin/Trillion3D-Physics.git
@@ -193,9 +231,10 @@ git submodule update --init
 
 ### The web module
 
-With [emscripten](https://emscripten.org) and Ninja, the build the engine runs
-(`scripts/build/build-physics-wasm.ts`), which writes `joltPhysics.wasm` and, with `-DTHREADS=ON`,
-`joltPhysicsThreads.wasm` (shared memory, Jolt's thread pool, for cross-origin isolated pages):
+This build needs [emscripten](https://emscripten.org) and Ninja. It is the build that the engine
+runs (`scripts/build/build-physics-wasm.ts`). It writes `joltPhysics.wasm`. With `-DTHREADS=ON`, it
+also writes `joltPhysicsThreads.wasm`. That module uses shared memory and Jolt's thread pool, for
+cross-origin isolated pages.
 
 ```sh
 emcmake cmake -G Ninja -S . -B build/joltPhysics -DCMAKE_BUILD_TYPE=Distribution -DTHREADS=OFF
@@ -204,35 +243,35 @@ emcmake cmake -G Ninja -S . -B build/joltPhysicsThreads -DCMAKE_BUILD_TYPE=Distr
 cmake --build build/joltPhysicsThreads --target joltPhysicsThreads
 ```
 
-Each is one standalone module with SIMD and no JavaScript glue: the engine's loader instantiates it
+Each module is standalone. It uses SIMD and has no JavaScript glue. The engine's loader starts it
 on an imported memory. The engine keeps the built modules in its own repository, next to that
-loader; emscripten 6.0.10, the CI's, builds them byte for byte.
+loader. Emscripten 6.0.10, the version of the CI, builds them byte for byte.
 
 ### The native library
 
-With the system's compiler, the same C API as the static library `trillion3dPhysics`, and Jolt's
-as `Jolt`:
+The system's compiler builds the same C API as the static library `trillion3dPhysics`. It builds
+Jolt as the library `Jolt`:
 
 ```sh
 cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Distribution
 cmake --build build/native --target trillion3dPhysics
 ```
 
-A native application adds this repository as a subdirectory, or links the two archives:
+A native application adds this repository as a subdirectory. Or it links the two archives:
 
 ```cmake
 add_subdirectory(Trillion3D-Physics)
 target_link_libraries(my_app PRIVATE trillion3dPhysics)
 ```
 
-and calls the `extern "C"` functions (`jolt_init`, `jolt_buffer`, `jolt_step`, …) as the web module
-exports them; `bench/native.cpp` is a complete caller. Jolt is built without RTTI or exceptions, as
-for the web.
+Then call the `extern "C"` functions (`jolt_init`, `jolt_buffer`, `jolt_step` and others) as the
+web module exports them. The file `bench/native.cpp` is a complete caller. Jolt is built without
+RTTI (run-time type information) or exceptions, as for the web.
 
 ### The compiler's cook
 
-`-DCOOK=ON` builds `joltCook`, the native library the engine's compiler links to cook shapes
-(`cook/cook.cpp`), with the same Jolt settings as the web module.
+`-DCOOK=ON` builds `joltCook`. The engine's compiler links this native library to cook shapes
+(`cook/cook.cpp`). It uses the same Jolt settings as the web module.
 
 ## Layout
 
@@ -250,8 +289,10 @@ for the web.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Jolt Physics is MIT too, copyright 2021 Jorrit Rouwe; its notice is in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and must travel with every build of this
+MIT. See [LICENSE](https://github.com/pasquelin/Trillion3D-Physics/blob/main/LICENSE). Jolt Physics is MIT too, copyright 2021 Jorrit Rouwe. Its notice is in
+[THIRD_PARTY_NOTICES.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/THIRD_PARTY_NOTICES.md) and must travel with every build of this
 repository, web or native.
 
-Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributing: [CONTRIBUTING.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/CONTRIBUTING.md).
+
+Site: [www.trillion3d.com](https://www.trillion3d.com).

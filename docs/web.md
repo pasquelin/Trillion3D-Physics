@@ -12,6 +12,27 @@ WebAssembly module, and debris on the host's GPU when the host gives a device.
   package has not yet been loaded alone in a browser. The GPU proof passes from this repository, in
   Node on an Apple M2 Max.
 
+**Contents**
+
+- [Install](#install)
+- [Build](#build)
+- [Entry points](#entry-points)
+- [Create a world](#create-a-world)
+- [Add bodies](#add-bodies)
+- [Step and read poses](#step-and-read-poses)
+- [Act on a body](#act-on-a-body)
+- [Kinematic bodies](#kinematic-bodies)
+- [Hulls and compounds](#hulls-and-compounds)
+- [Contacts and sensors](#contacts-and-sensors)
+- [Collision filters](#collision-filters)
+- [Queries](#queries)
+- [Joints](#joints)
+- [Draw debris in flight](#draw-debris-in-flight)
+- [When the GPU is missing or lost](#when-the-gpu-is-missing-or-lost)
+- [Errors](#errors)
+- [Raw commands](#raw-commands)
+- [Free the world](#free-the-world)
+
 ## Install
 
 ```sh
