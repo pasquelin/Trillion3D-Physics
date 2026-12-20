@@ -602,6 +602,9 @@
 
 #include "world/layout.h"
 
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 #include <Jolt/Jolt.h>
 
 #include <Jolt/Math/Quat.h>
@@ -699,7 +702,15 @@ struct ActBits {
   uint32_t next(uint32_t act) const {
     uint64_t from = ~uint64_t(0) << (act % 64);
     for (uint32_t n = act / 64; n < WORDS; ++n, from = ~uint64_t(0))
-      if (uint64_t bits = word[n] & from) return n * 64 + uint32_t(__builtin_ctzll(bits));
+      if (uint64_t bits = word[n] & from) {
+#ifdef _MSC_VER
+        unsigned long lowest;
+        _BitScanForward64(&lowest, bits);
+        return n * 64 + uint32_t(lowest);
+#else
+        return n * 64 + uint32_t(__builtin_ctzll(bits));
+#endif
+      }
     return ACT_COUNT;
   }
   /// The acts both hold; the acts it lacks.
