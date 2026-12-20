@@ -4,11 +4,15 @@
 
 ### One physics library for games: each object names its role, and the library picks the engine that runs it. MIT, for the web and for native code.
 
+[![CI](https://github.com/pasquelin/Trillion3D-Physics/actions/workflows/ci.yml/badge.svg)](https://github.com/pasquelin/Trillion3D-Physics/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/trillion3d-physics?color=2b2d30&logo=npm&logoColor=cb3837)](https://www.npmjs.com/package/trillion3d-physics)
+[![crates.io](https://img.shields.io/crates/v/trillion3d-physics?color=2b2d30&logo=rust&logoColor=e43716)](https://crates.io/crates/trillion3d-physics)
+[![docs.rs](https://img.shields.io/docsrs/trillion3d-physics?color=2b2d30&logo=docsdotrs&logoColor=white)](https://docs.rs/trillion3d-physics)
 [![License](https://img.shields.io/badge/license-MIT-2b2d30)](#licence)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-2b2d30?logo=cplusplus&logoColor=659ad2)](#building)
 [![WebAssembly](https://img.shields.io/badge/WebAssembly-SIMD-2b2d30?logo=webassembly&logoColor=654ff0)](#the-web-module)
 
-**[Site](https://www.trillion3d.com)** · **[Engine](https://github.com/pasquelin/Trillion3D)** · **[Issues](https://github.com/pasquelin/Trillion3D-Physics/issues)**
+**[Site](https://www.trillion3d.com)** · **[npm](https://www.npmjs.com/package/trillion3d-physics)** · **[crates.io](https://crates.io/crates/trillion3d-physics)** · **[Engine](https://github.com/pasquelin/Trillion3D)** · **[Issues](https://github.com/pasquelin/Trillion3D-Physics/issues)**
 
 </div>
 
@@ -25,7 +29,7 @@ never names a driver.
 
 - **One interface, many engines.** [Jolt Physics](https://github.com/jrouwe/JoltPhysics) is the driver of
   every role. A second driver runs debris on the GPU. A new driver is one folder, one name in
-  `core/roles.json`, and one line in `createPhysics` ([docs/extending.md](docs/extending.md)).
+  `core/roles.json`, and one line in `createPhysics` ([docs/extending.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/extending.md)).
 - **A fallback that keeps the game running.** Without a GPU device, or after the device is lost,
   debris go on in Jolt. The game gets one report with the reason.
 - **One batched call per step.** Jolt sits behind a flat C API. One `jolt_step` call reads a buffer
@@ -35,15 +39,33 @@ never names a driver.
   are unchanged. The Rust crate has the feature `ragdoll`, on by default.
 - **Jolt stays unmodified.** `JoltPhysics/` is the pinned upstream. This repository adds code beside it.
 
+## Install
+
+| Target | Command | Needs |
+|---|---|---|
+| Web | `npm install trillion3d-physics` | Node 22.18 or newer, or a browser with WebAssembly. |
+| Rust | `cargo add trillion3d-physics` | Rust 1.86 or newer, CMake 3.20 or newer, a C++17 compiler. |
+
+Then read [Start on the web](#start-on-the-web) or [Start in Rust](#start-in-rust).
+
 ## Roles
 
 | Role | Driver (fallback) | Why | What the web package offers today | What the Rust crate offers today |
 |---|---|---|---|---|
 | `prop` | `jolt` | Rigid bodies of any size, static or dynamic. | Yes: box, sphere, capsule, cylinder, hull, compound, mesh (never dynamic), static height field. Also kinematic bodies, contacts, collision filters, queries and joints. | Yes: box, sphere, capsule, cylinder, hull, compound, mesh (never dynamic), static height field. Also kinematic bodies, contacts, collision filters, queries and joints. |
 | `debris` | `debris-gpu` (`jolt`) | Thousands of small bodies that meet only the static world, stepped on the GPU. | Yes: box, sphere, capsule. Needs a host GPU device for the GPU driver. | Yes: box, sphere, capsule, cylinder, hull, compound, on Jolt, which sweeps every debris body. The crate has no GPU driver: the host writes it. |
-| `character`, `ragdoll`, `vehicle`, `wall`, `cloth`, `hair`, `crowd` | `jolt` | Jolt has the code for them. | No. The facade refuses them. Raw command words reach them ([docs/roles.md](docs/roles.md)). | No. Same as the web. |
+| `character`, `ragdoll`, `vehicle`, `wall`, `cloth`, `hair`, `crowd` | `jolt` | Jolt has the code for them. | No. The facade refuses them. Raw command words reach them ([docs/roles.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/roles.md)). | No. Same as the web. |
 
 The table of roles is `core/roles.json`. A script prints it for TypeScript, C++ and Rust.
+
+## Drivers
+
+A driver runs the bodies of the roles it serves. The router tries the drivers of a role in order.
+
+| Driver | Where | What it runs |
+|---|---|---|
+| `jolt` | `drivers/jolt/` | Jolt Physics. It serves every role. It is the fallback. |
+| `debris-gpu` | `drivers/debris-gpu/` | Debris stepped on the host's WebGPU device. Web only. |
 
 ## Measured numbers
 
@@ -99,7 +121,7 @@ console.log(physics.pose(ball)) // { position, rotation, exact }
 ```
 
 The web facade handles `prop` and `debris` today. Jolt runs on the calling thread. Read
-[docs/web.md](docs/web.md) for the kinematic bodies, contacts, filters, queries, joints, the GPU
+[docs/web.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/web.md) for the kinematic bodies, contacts, filters, queries, joints, the GPU
 debris, the fallback and the errors.
 
 ## Start in Rust
@@ -143,19 +165,19 @@ fn main() -> Result<(), trillion3d_physics::Error> {
 ```
 
 The Rust facade handles `prop` and `debris` today. A program holds one world. The crate has no GPU
-driver: the host writes it. Read [docs/rust.md](docs/rust.md) for the requirements, the errors and
+driver: the host writes it. Read [docs/rust.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/rust.md) for the requirements, the errors and
 the raw command words.
 
 ## Documentation
 
 | File | Content |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | Roles, router, driver contract, Jolt modules. |
-| [docs/roles.md](docs/roles.md) | One section per role: driver, support, limits. |
-| [docs/web.md](docs/web.md) | The web package, step by step. |
-| [docs/rust.md](docs/rust.md) | The Rust crate, step by step. |
-| [docs/extending.md](docs/extending.md) | Add a role, a driver or a Jolt module. |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Rules for a change. |
+| [docs/architecture.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/architecture.md) | Roles, router, driver contract, Jolt modules. |
+| [docs/roles.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/roles.md) | One section per role: driver, support, limits. |
+| [docs/web.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/web.md) | The web package, step by step. |
+| [docs/rust.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/rust.md) | The Rust crate, step by step. |
+| [docs/extending.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/docs/extending.md) | Add a role, a driver or a Jolt module. |
+| [CONTRIBUTING.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/CONTRIBUTING.md) | Rules for a change. |
 
 ## What Jolt gets from this repository
 
@@ -250,8 +272,8 @@ for the web.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Jolt Physics is MIT too, copyright 2021 Jorrit Rouwe; its notice is in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and must travel with every build of this
+MIT, see [LICENSE](https://github.com/pasquelin/Trillion3D-Physics/blob/main/LICENSE). Jolt Physics is MIT too, copyright 2021 Jorrit Rouwe; its notice is in
+[THIRD_PARTY_NOTICES.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/THIRD_PARTY_NOTICES.md) and must travel with every build of this
 repository, web or native.
 
-Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributing: [CONTRIBUTING.md](https://github.com/pasquelin/Trillion3D-Physics/blob/main/CONTRIBUTING.md).

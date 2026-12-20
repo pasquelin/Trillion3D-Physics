@@ -13,6 +13,31 @@ runs Jolt Physics, built from source with the crate. It has no GPU driver: the h
   `ragdoll` feature, and the example `drop`. The machine was an Apple M2 Max with macOS.
 - Linux and Windows have not run yet. The CI runs them ([Build and test](#build-and-test)).
 
+**Contents**
+
+- [Requirements](#requirements)
+- [Add the crate to a project](#add-the-crate-to-a-project)
+- [Build and test](#build-and-test)
+- [Create a world](#create-a-world)
+- [Add and remove bodies](#add-and-remove-bodies)
+- [Shapes](#shapes)
+- [Kinematic bodies](#kinematic-bodies)
+- [Step and read poses](#step-and-read-poses)
+- [Act on a body](#act-on-a-body)
+- [Contacts and sensors](#contacts-and-sensors)
+- [Collision filters](#collision-filters)
+- [Queries](#queries)
+- [Joints](#joints)
+- [Roles and debris](#roles-and-debris)
+- [Notices](#notices)
+- [Errors](#errors)
+- [One world per program](#one-world-per-program)
+- [The `ragdoll` feature](#the-ragdoll-feature)
+- [Raw command words](#raw-command-words)
+- [GPU debris: the crate ships the data, the host writes the driver](#gpu-debris-the-crate-ships-the-data-the-host-writes-the-driver)
+- [Write a driver](#write-a-driver)
+- [Limits](#limits)
+
 ## Requirements
 
 | Need | Detail |
