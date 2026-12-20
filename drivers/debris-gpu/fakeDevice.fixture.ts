@@ -13,7 +13,8 @@ export function fakeDevice() {
     },
     GPUMapMode: { READ: 1 },
   })
-  const { promise: lost, resolve: lose } = Promise.withResolvers<{ message: string }>()
+  let lose!: (info: { message: string }) => void
+  const lost = new Promise<{ message: string }>((resolve) => (lose = resolve))
   const counts = { dispatches: 0, writes: 0, bytes: 0, reads: 0 }
   let reads: (() => void)[] = []
 
