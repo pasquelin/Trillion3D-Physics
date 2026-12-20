@@ -18,11 +18,11 @@ function newBox() {
   return new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity])
 }
 const EMPTY = newBox()
-/** `box` grown to hold the six floats `other` from word `at`. */
-function extend(box: Box, other: Float32Array, at: number) {
+/** The box at word `to` of `box` grown to hold the one at word `at` of `other`. */
+function extend(box: Float32Array, other: Float32Array, at: number, to = 0) {
   for (let a = 0; a < 3; a++) {
-    if (other[at + a] < box[a]) box[a] = other[at + a]
-    if (other[at + 3 + a] > box[3 + a]) box[3 + a] = other[at + 3 + a]
+    if (other[at + a] < box[to + a]) box[to + a] = other[at + a]
+    if (other[at + 3 + a] > box[to + 3 + a]) box[to + 3 + a] = other[at + 3 + a]
   }
 }
 /** The box surface of the box at word `at` of `boxes` (`half_area`): its sides at least zero, in `f32`. */
@@ -86,22 +86,6 @@ function binOf(items: Items, id: number, axis: number, origin: number, scale: nu
   return Math.min(Math.trunc(at > 0 ? at : 0), BINS - 1)
 }
 
-/** The box at word `to` of `out` is the box at `a` of `from` joined with the box at `b` of `other`, the empty one adding nothing. */
-function merge(
-  out: Float32Array,
-  to: number,
-  from: Float32Array,
-  a: number,
-  other: Float32Array,
-  b: number,
-) {
-  for (let k = 0; k < 6; k++) out[to + k] = from[a + k]
-  for (let k = 0; k < 3; k++) {
-    if (other[b + k] < out[to + k]) out[to + k] = other[b + k]
-    if (other[b + 3 + k] > out[to + 3 + k]) out[to + 3 + k] = other[b + 3 + k]
-  }
-}
-
 /** The cheapest cut of the items `order[from..to]` along `axis` between its bins, none when the centres lie in one bin. */
 function axisCut(
   items: Items,
@@ -128,7 +112,8 @@ function axisCut(
   pastBox.set(EMPTY, 6 * (BINS - 1))
   for (let bin = BINS - 2; bin >= 0; bin--) {
     pastCount[bin] = pastCount[bin + 1] + binCount[bin + 1]
-    merge(pastBox, 6 * bin, pastBox, 6 * (bin + 1), binBox, 6 * (bin + 1))
+    pastBox.copyWithin(6 * bin, 6 * (bin + 1), 6 * (bin + 2))
+    extend(pastBox, binBox, 6 * (bin + 1), 6 * bin)
   }
   let count = 0
   before.set(EMPTY)

@@ -1,7 +1,6 @@
 // The shipped debris step run on the processor (`shaderRun`), in 32 bits as a GPU's: bodies and a
 // static world as the driver writes them, each step through the program's own `stepBody`.
 import { shaderRun } from './wgslRun/shaderRun.fixture.ts'
-import { F32_SCOPE } from './wgslRun/shaderRunF32.fixture.ts'
 import { GRAVITY, PENETRATION_SLOP, RESTITUTION_THRESHOLD, STEP } from '../../web/src/settings.ts'
 import { MAX_CONTACTS } from './debrisContactsWgsl.ts'
 import {
@@ -13,7 +12,7 @@ import {
 } from './debrisLayout.ts'
 import { writeDebris, type DebrisStart } from './debrisRecord.ts'
 import { DEBRIS_STEP_PROGRAM } from './debrisStepWgsl.ts'
-import { staticTree, worldTree, type StaticPiece } from './staticWorld.ts'
+import { countsOf, staticTree, worldTree, type StaticPiece } from './staticWorld.ts'
 
 const vec4 = (floats: Float32Array, at: number) => Array.from(floats.subarray(at, at + 4))
 
@@ -54,9 +53,10 @@ function staticBytes(pieces: readonly StaticPiece[]): StaticBytes {
   const trees = pieces.map(staticTree).filter((tree) => tree !== undefined)
   let [firstNode, firstTriangle] = [0, 0]
   const placed = trees.map((tree) => {
-    const at = { ...tree, firstNode, firstTriangle }
-    firstNode += tree.nodes.byteLength / (4 * STATIC_NODE_WORDS)
-    firstTriangle += tree.triangles.length / STATIC_TRIANGLE_FLOATS
+    const at = { ...tree, firstNode, firstTriangle },
+      counts = countsOf(tree)
+    firstNode += counts.nodes
+    firstTriangle += counts.triangles
     return at
   })
   const joined = (parts: ArrayBuffer[]) =>
@@ -88,7 +88,6 @@ export function stepOver(world: StaticBytes, records: Float32Array, words: Array
     stepBody(index: number): void
     shiftDebris(id: number[]): void
   }>(DEBRIS_STEP_PROGRAM, ['stepBody', 'shiftDebris'], {
-    ...F32_SCOPE,
     ...staticScope(world),
     bodies,
     step: {

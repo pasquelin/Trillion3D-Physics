@@ -25,6 +25,12 @@ export type StaticTree = {
   half: number[]
 }
 
+/** How many nodes and how many triangles the words of a tree hold. */
+export const countsOf = ({ nodes, triangles }: Pick<StaticTree, 'nodes' | 'triangles'>) => ({
+  nodes: nodes.byteLength / (4 * STATIC_NODE_WORDS),
+  triangles: triangles.length / STATIC_TRIANGLE_FLOATS,
+})
+
 /** A static body as the world's tree holds it: its box, and where its words start in the buffers. */
 export type PlacedTree = Pick<StaticTree, 'centre' | 'half'> & {
   firstNode: number
@@ -205,11 +211,13 @@ export function worldTree(bodies: readonly PlacedTree[], origin: readonly number
     nodes: [{ box: NOWHERE, leaf: { first: 0, count: 0 } }],
     order: [],
   }
-  const words = new ArrayBuffer(4 * STATIC_BODY_WORDS * Math.max(bodies.length, 1))
+  const bytes = new ArrayBuffer(4 * STATIC_BODY_WORDS * Math.max(bodies.length, 1)),
+    floats = new Float32Array(bytes),
+    words = new Uint32Array(bytes)
   order.forEach((item: number, k: number) => {
     const { firstNode, firstTriangle } = bodies[item]
-    new Float32Array(words).set(places[item], STATIC_BODY_WORDS * k)
-    new Uint32Array(words).set([firstNode, firstTriangle], STATIC_BODY_WORDS * k + 3)
+    floats.set(places[item], STATIC_BODY_WORDS * k)
+    words.set([firstNode, firstTriangle], STATIC_BODY_WORDS * k + 3)
   })
-  return { nodes: nodeWords(nodes), bodies: words }
+  return { nodes: nodeWords(nodes), bodies: bytes }
 }

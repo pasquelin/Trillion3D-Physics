@@ -2,7 +2,7 @@
 // over the bodies, written again as one comes or goes. A change costs that body and that small tree.
 import { STATIC_BODY_WORDS, STATIC_NODE_WORDS, STATIC_TRIANGLE_FLOATS } from './debrisLayout.ts'
 import { createRanges } from './ranges.ts'
-import { worldTree, type PlacedTree, type StaticTree } from './staticWorld.ts'
+import { countsOf, worldTree, type PlacedTree, type StaticTree } from './staticWorld.ts'
 
 /** Units a buffer has room for at first. */
 const ROOM = 256
@@ -12,7 +12,7 @@ export const mostBytes = ({ limits }: Pick<GPUDevice, 'limits'>) =>
   Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize)
 
 /** A storage buffer of units of `words` words, made again twice as large where it lacks room. */
-export function growingBuffer(device: GPUDevice, what: string, words: number) {
+function growingBuffer(device: GPUDevice, what: string, words: number) {
   const most = mostBytes(device),
     unit = 4 * words
   const made = (size: number) => {
@@ -47,8 +47,6 @@ export function growingBuffer(device: GPUDevice, what: string, words: number) {
 /** A body's place in the buffers, once it has one, and its words until then. */
 type Kept = PlacedTree & { nodes: number; triangles: number; words?: StaticTree }
 
-export type StaticStore = ReturnType<typeof createStaticStore>
-
 export function createStaticStore(device: GPUDevice) {
   const nodes = growingBuffer(device, 'static nodes', STATIC_NODE_WORDS),
     triangles = growingBuffer(device, 'static triangles', STATIC_TRIANGLE_FLOATS),
@@ -80,8 +78,7 @@ export function createStaticStore(device: GPUDevice) {
     add(id: number, words: StaticTree) {
       kept.set(id, {
         ...{ centre: words.centre, half: words.half, firstNode: 0, firstTriangle: 0, words },
-        nodes: words.nodes.byteLength / (4 * STATIC_NODE_WORDS),
-        triangles: words.triangles.length / STATIC_TRIANGLE_FLOATS,
+        ...countsOf(words),
       })
     },
     /** Takes a static body out, and answers the box it had; none for one that has no triangle. */
