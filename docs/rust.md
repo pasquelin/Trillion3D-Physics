@@ -5,7 +5,7 @@ runs Jolt Physics, built from source with the crate. It has no GPU driver: the h
 
 **State today:**
 
-- The crate is not published on crates.io. Use it by path or from git.
+- Install the crate from crates.io with `cargo add trillion3d-physics`. Or build it from a clone.
 - The facade handles the roles `prop` and `debris`. Other roles are refused ([roles.md](roles.md)).
 - Jolt runs on the calling thread, or on `threads` threads of the Jolt driver's budget.
 - A program holds one world, for its whole life ([One world per program](#one-world-per-program)).
@@ -20,10 +20,10 @@ runs Jolt Physics, built from source with the crate. It has no GPU driver: the h
 | Rust | 1.86 or newer (`rust-version` in `Cargo.toml`). The edition is 2024. |
 | CMake | 3.20 or newer, in the `PATH`. `rust/build.rs` runs it. |
 | C++ compiler | one that builds C++17: Clang, GCC or MSVC. |
-| Jolt submodule | `JoltPhysics/`. The build stops with a message when it is missing. |
+| Jolt submodule | `JoltPhysics/`, for a clone only. The crates.io package holds the Jolt sources it needs. |
 | x86-64 CPU | with AVX2 (see below). An ARM64 CPU, such as the Apple M2, needs nothing. |
 
-Get the submodule in one of two ways:
+In a clone, get the submodule in one of two ways:
 
 ```sh
 git clone --recurse-submodules https://github.com/pasquelin/Trillion3D-Physics.git
@@ -45,7 +45,20 @@ library then needs a CPU with AVX2 to run on x86-64.
 
 ## Add the crate to a project
 
-Use a path to a clone that has its submodule:
+Add it from crates.io:
+
+```sh
+cargo add trillion3d-physics
+```
+
+Or write the dependency in `Cargo.toml`:
+
+```toml
+[dependencies]
+trillion3d-physics = "0.1"
+```
+
+To change the library, use a path to a clone that has its submodule:
 
 ```toml
 [dependencies]
@@ -59,8 +72,7 @@ Or use git. Cargo then fetches the repository and its submodule:
 trillion3d-physics = { git = "https://github.com/pasquelin/Trillion3D-Physics" }
 ```
 
-Do not write `cargo add trillion3d-physics` and expect the registry to answer: the crate is not
-there. In code, the crate is `trillion3d_physics`.
+In code, the crate is `trillion3d_physics`.
 
 The `Cargo.toml` of the crate sets `links = "trillion3dPhysics"`. Cargo then refuses two copies of
 the crate in one build.
