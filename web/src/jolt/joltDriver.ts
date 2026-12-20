@@ -141,7 +141,7 @@ export async function createJoltDriver(options: JoltDriverOptions) {
     if (module.droppedEvents()) warn(`Jolt lost contacts: a step tells ${EVENTS} at most`)
     for (const budgetName of module.overflow())
       warn(`Jolt missed contacts: the budget "${budgetName}" is too small`)
-    // Each said once as it is, its body out of the world: not kept to be told from the next.
+    // Not through `warn`: each body is told once, as it leaves the world, so no message is kept.
     for (const id of module.diverged().map(bodyOf))
       if (id !== undefined) onWarning?.(`Jolt lost the body ${id}: its place is no finite number`)
     const refused = module.refused().map(bodyOf)

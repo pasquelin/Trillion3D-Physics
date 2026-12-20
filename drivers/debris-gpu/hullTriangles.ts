@@ -1,5 +1,5 @@
-/** A face of the hull being built: its corners, counter-clockwise seen from outside, its normal, not of
- *  unit length, and how much of a height over it, times that length, doubles may have made up. */
+/** A face of the hull being built: its corners, counter-clockwise seen from outside, its `normal`, not
+ *  of unit length, and `unsure`, the most rounding may change a point's `dot` with that normal. */
 type Face = { corners: [number, number, number]; normal: number[]; unsure: number }
 
 type Edge = [number, number]
@@ -18,8 +18,8 @@ const cross = ([a, b, c]: number[], [x, y, z]: number[]) => [
 ]
 const sum = (a: number[]) => Math.abs(a[0]) + Math.abs(a[1]) + Math.abs(a[2])
 
-/** Whether point `k` is above `face`, on its outer side, with no rounding: every float of 32 bits is a
- *  whole number of 2 ** -149. */
+/** Whether point `k` is above the face of corners `p`, `q` and `r`, on its outer side, with no
+ *  rounding: every float of 32 bits is a whole number of 2 ** -149. */
 function exactlyAbove(points: Float32Array, [p, q, r]: Face['corners'], k: number) {
   const whole = (b: number, a: number) => BigInt(points[3 * b + a] * 2 ** 149),
     from = (b: number) => [0, 1, 2].map((a) => whole(b, a) - whole(p, a))
@@ -52,9 +52,18 @@ function firstFour(count: number, at: (k: number) => number[]) {
   return rise(at(d)) > 0 ? [0, b, c, d] : [0, c, b, d]
 }
 
+/** The numbers of the points, the farthest from their middle first: a corner of a flat face comes ahead
+ *  of the points inside it, which then make no triangle. */
+function farthestFirst(count: number, at: (k: number) => number[]) {
+  const middle = [0, 0, 0]
+  for (let k = 0; k < count; k++) at(k).forEach((v, a) => (middle[a] += v / count))
+  const far = Float64Array.from({ length: count }, (_, k) => Math.hypot(...minus(at(k), middle)))
+  return Uint32Array.from(far.keys()).sort((a, b) => far[b] - far[a])
+}
+
 /**
  * The convex hull of `points`, three numbers a point, as triangles facing out: the hull of four
- * points, then each other point in turn joined to the rim of the faces it is above, which go. Where
+ * points, then each other point, the outermost first, joined to the rim of the faces it is above, which go. Where
  * doubles cannot tell the side a point is on, whole numbers do: the faces it is above are then one
  * piece with one rim, however many points a flat face has. None for points that bound no volume.
  */
@@ -84,11 +93,15 @@ export function hullTriangles(points: ArrayLike<number>) {
   join(b, c, d)
   join(c, a, d)
 
-  for (let k = 0; k < count; k++) {
+  for (const k of farthestFirst(count, at)) {
     if (start.includes(k)) continue
-    const point = at(k)
+    const [x, y, z] = at(k)
     const above = ({ corners, normal, unsure }: Face) => {
-      const height = dot(normal, minus(point, at(corners[0])))
+      const from = 3 * corners[0],
+        height =
+          normal[0] * (x - positions[from]) +
+          normal[1] * (y - positions[from + 1]) +
+          normal[2] * (z - positions[from + 2])
       return Math.abs(height) > unsure ? height > 0 : exactlyAbove(positions, corners, k)
     }
     const seen = new Set<Face>(),
