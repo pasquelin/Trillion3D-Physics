@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::{layout, module::Record};
-use crate::{BodyId, CheckedBody, State};
+use crate::{BodyId, CheckedBody, Motion, State};
 
 /// An engine id is a slot in its low bits, and above them how often the slot was given: a record of
 /// a body that left is never read as the one that took its slot.
@@ -11,11 +11,17 @@ const GENERATION_SHIFT: u32 = layout::INDEX_MASK.count_ones();
 /// The bit above the generations is a record's `ASLEEP_BIT`.
 const GENERATIONS: u32 = layout::ASLEEP_BIT >> GENERATION_SHIFT;
 
-struct Slot {
-    engine: u32,
+pub struct Slot {
+    pub engine: u32,
     /// Its body, none once it is free.
     owner: Option<BodyId>,
-    state: State,
+    pub state: State,
+    pub motion: Motion,
+    /// Whether it is debris, which takes no joint and no ignoring query.
+    debris: bool,
+    /// Whether its contacts are told. Debris are heard of only where they ask: a game then hears the
+    /// same from a GPU driver, which tells none.
+    tells: bool,
 }
 
 #[derive(Default)]
@@ -23,6 +29,8 @@ pub struct Slots {
     slots: Vec<Slot>,
     by_id: HashMap<BodyId, u32>,
     free: Vec<u32>,
+    /// The bodies removed whose last contacts the library has not told, by their engine ids.
+    left: HashMap<u32, BodyId>,
 }
 
 impl Slots {
@@ -44,6 +52,9 @@ impl Slots {
             engine,
             owner: Some(id),
             state: body.state(),
+            motion: body.motion,
+            debris: body.role.meets_static_only(),
+            tells: !body.role.meets_static_only() || body.contacts,
         };
         match self.slots.get_mut(slot as usize) {
             None => self.slots.push(taken),
@@ -56,7 +67,11 @@ impl Slots {
     /// Frees the slot of a body; answers it.
     pub fn release(&mut self, id: BodyId) -> Option<u32> {
         let slot = self.by_id.remove(&id)?;
-        self.slots[slot as usize].owner = None;
+        let left = &mut self.slots[slot as usize];
+        left.owner = None;
+        if left.tells {
+            self.left.insert(left.engine, id);
+        }
         self.free.push(slot);
         Some(slot)
     }
@@ -67,6 +82,11 @@ impl Slots {
 
     pub fn engine(&self, id: BodyId) -> Option<u32> {
         Some(self.slots[self.slot(id)? as usize].engine)
+    }
+
+    /// The slot of a prop; none for debris too, which take on no driver what a prop does.
+    pub fn prop(&self, id: BodyId) -> Option<&Slot> {
+        Some(&self.slots[self.slot(id)? as usize]).filter(|slot| !slot.debris)
     }
 
     pub fn state(&self, id: BodyId) -> Option<&State> {
@@ -82,6 +102,19 @@ impl Slots {
     pub fn owner(&self, engine: u32) -> Option<BodyId> {
         let slot = self.slots.get((engine & layout::INDEX_MASK) as usize)?;
         slot.owner.filter(|_| slot.engine == engine)
+    }
+
+    /// The body of an engine id a contact names, there or just removed; none when it tells none.
+    pub fn told(&self, engine: u32) -> Option<BodyId> {
+        match self.owner(engine) {
+            None => self.left.get(&engine).copied(),
+            owner => owner.filter(|_| self.slots[(engine & layout::INDEX_MASK) as usize].tells),
+        }
+    }
+
+    /// Forgets the bodies removed: their last contacts were told.
+    pub fn forget_left(&mut self) {
+        self.left.clear();
     }
 
     /// Takes in a pose record; false when it is of no body here.

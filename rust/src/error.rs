@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::{BodyId, Role};
+use crate::{BodyId, JointId, Role};
 
 /// Why a call was refused. Nothing was done, unless the variant says otherwise.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,7 +18,9 @@ pub enum Error {
     },
     /// No body has this id, or it was removed.
     UnknownBody(BodyId),
-    /// The body cannot be moved so.
+    /// No joint has this id, or it was removed, alone or with one of its bodies.
+    UnknownJoint(JointId),
+    /// The call cannot be done so: of this body, or with this value.
     Refused { act: &'static str, reason: String },
     /// A driver failed. After a failed step, the other drivers have stepped.
     Driver { driver: String, reason: String },
@@ -40,6 +42,7 @@ impl fmt::Display for Error {
                 Ok(())
             }
             Self::UnknownBody(id) => write!(f, "no body has the id {id}"),
+            Self::UnknownJoint(id) => write!(f, "no joint has the id {id}"),
             Self::Refused { act, reason } => write!(f, "{act}: {reason}"),
             Self::Driver { driver, reason } => write!(f, "the driver {driver} failed: {reason}"),
         }

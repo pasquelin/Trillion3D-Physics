@@ -1,66 +1,34 @@
 //! The Jolt driver: rigid bodies in Jolt Physics, and the raw command words of all the rest.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
-use crate::{BodyId, CheckedBody, Driver, Error, Motion, Pose, Role, Shape, State};
+use crate::{BodyId, Error};
 
+mod budget;
+mod contacts;
+mod driver;
 mod ffi;
+mod joints;
 mod module;
+mod queries;
+mod shapes;
 mod slots;
 mod words;
 
-use module::Module;
-use slots::Slots;
+pub use budget::Budget;
+pub use contacts::Contact;
+pub use joints::{Drive, Joint, JointId, JointKind, Motor};
+pub use queries::{Hit, QueryOptions};
+
+use joints::Joints;
+use module::{EVENTS, Module};
+use slots::{Slot, Slots};
 use words::Words;
 
 /// Every word of `drivers/jolt/world/layout.h`, under its own name, printed as the crate is built:
 /// opcodes ([`ADD`](layout::ADD)), shape kinds, flags, and the length and fields of each command.
 pub mod layout {
     include!(concat!(env!("OUT_DIR"), "/layout.rs"));
-}
-
-/// What the Jolt driver may hold. Its memory is taken as it opens, and grows with its bodies.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Budget {
-    /// The most bodies at once.
-    pub bodies: u32,
-    /// The most pairs of bodies near each other in one step.
-    pub body_pairs: u32,
-    /// The most contacts in one step.
-    pub contact_constraints: u32,
-    /// The threads a step runs on, the caller's included. The result is the same on any number.
-    pub threads: u32,
-}
-
-impl Default for Budget {
-    fn default() -> Self {
-        Self {
-            bodies: 16384,
-            body_pairs: 65536,
-            contact_constraints: 32768,
-            threads: 1,
-        }
-    }
-}
-
-impl Budget {
-    fn check(&self) -> Result<(), Error> {
-        for (name, value, most) in [
-            // Jolt names a body in 23 bits, and keeps a slot for a character.
-            ("bodies", self.bodies, (1 << 23) - 1),
-            ("body_pairs", self.body_pairs, 1 << 20),
-            ("contact_constraints", self.contact_constraints, 1 << 20),
-            // Jolt splits a step for 32 threads at most (`PhysicsUpdateContext::cMaxConcurrency`).
-            ("threads", self.threads, 32),
-        ] {
-            if !(1..=most).contains(&value) {
-                return Err(Error::InvalidConfig(format!(
-                    "jolt.{name} is {value}, not from 1 to {most}"
-                )));
-            }
-        }
-        Ok(())
-    }
 }
 
 /// The built-in driver, reached with [`Physics::driver_mut`](crate::Physics::driver_mut).
@@ -72,6 +40,12 @@ pub struct Jolt {
     budget: Budget,
     slots: Slots,
     words: Words,
+    joints: Joints,
+    /// Where the next step takes the kinematic bodies sent somewhere.
+    sent: BTreeMap<BodyId, ([f32; 3], [f32; 4])>,
+    /// The contacts of the last step, and those told since.
+    contacts: Vec<Contact>,
+    newer: Vec<Contact>,
     strangers: Vec<[u32; layout::POSE_WORDS as usize]>,
     warnings: Vec<String>,
     warned: HashSet<String>,
@@ -89,6 +63,10 @@ impl Jolt {
             budget,
             slots: Slots::default(),
             words,
+            joints: Joints::default(),
+            sent: BTreeMap::new(),
+            contacts: Vec::new(),
+            newer: Vec::new(),
             strangers: Vec::new(),
             warnings: Vec::new(),
             warned: HashSet::new(),
@@ -122,6 +100,10 @@ impl Jolt {
         &self.strangers
     }
 
+    pub(crate) fn contacts(&self) -> &[Contact] {
+        &self.contacts
+    }
+
     /// Runs the waiting commands, then a step of the seconds given, or none, and takes in what it
     /// wrote; answers the bodies whose shape Jolt refused.
     fn run(&mut self, seconds: Option<f32>) -> Result<Vec<BodyId>, String> {
@@ -137,6 +119,17 @@ impl Jolt {
         });
         self.words.clear();
         outcome?;
+        for event in self.module.events()? {
+            let contact = contacts::read(&event, |engine| self.slots.told(engine));
+            self.newer.extend(contact);
+        }
+        let (dropped, owed) = self.module.untold();
+        if owed == 0 {
+            self.slots.forget_left();
+        }
+        if dropped > 0 {
+            self.warn(format!("it lost contacts: a step tells {EVENTS} at most"));
+        }
         for name in self.module.overflow() {
             self.warn(format!(
                 "it missed contacts: {name} of its budget is too small"
@@ -156,6 +149,18 @@ impl Jolt {
             .collect())
     }
 
+    /// Runs them, and warns of each body whose shape Jolt refused.
+    fn flush(&mut self, seconds: Option<f32>) -> Result<(), String> {
+        for id in self.run(seconds)? {
+            self.warn_refused(id);
+        }
+        Ok(())
+    }
+
+    fn warn_refused(&mut self, id: BodyId) {
+        self.warn(format!("it refused the shape of the body {id}"));
+    }
+
     fn warn(&mut self, message: String) {
         if self.warned.insert(message.clone()) {
             self.warnings.push(message);
@@ -167,130 +172,19 @@ impl Jolt {
             .slot(id)
             .ok_or_else(|| format!("it holds no body {id}"))
     }
-}
 
-impl Driver for Jolt {
-    fn name(&self) -> &'static str {
-        Self::NAME
-    }
-
-    fn serves(&self, body: &CheckedBody) -> Result<(), String> {
-        if !matches!(body.role, Role::Prop | Role::Debris) {
-            return Err(format!(
-                "this crate has no page for the role \"{}\" yet, only raw command words",
-                body.role.name()
-            ));
-        }
-        if body.motion == Motion::Dynamic && matches!(body.shape, Shape::Mesh { .. }) {
-            return Err("a mesh is static, never dynamic".into());
-        }
-        if self.slots.held() == self.budget.bodies as usize {
-            return Err(format!("its {} places are taken", self.budget.bodies));
-        }
-        Ok(())
-    }
-
-    fn add(&mut self, id: BodyId, body: &CheckedBody) -> Result<(), String> {
-        // The world asked already; a host that calls the driver itself may not have.
-        self.serves(body)?;
-        if self.slots.slot(id).is_some() {
-            return Err(format!("it holds a body {id} already"));
-        }
-        let engine = self.slots.take(id, body);
-        self.words.add(engine, body);
-        if body.motion == Motion::Dynamic && !body.asleep {
-            self.set_velocity(id, body.linear, Some(body.angular))?;
-        }
-        if !matches!(body.shape, Shape::Mesh { .. }) {
-            return Ok(());
-        }
-        // Jolt builds a mesh here, and may refuse it: at once, so that its `add` is what fails.
-        let refusal = match self.run(None) {
-            Ok(refused) if !refused.contains(&id) => return Ok(()),
-            Ok(_) => "it refused the mesh: no triangle of it has an area".into(),
-            Err(reason) => reason,
-        };
-        self.remove(id);
-        Err(refusal)
-    }
-
-    fn remove(&mut self, id: BodyId) {
-        if let Some(slot) = self.slots.release(id) {
-            self.words.remove(slot);
-        }
-    }
-
-    fn step(&mut self, seconds: f32) -> Result<(), String> {
-        self.strangers.clear();
-        for id in self.run(Some(seconds))? {
-            self.warn(format!("it refused the shape of the body {id}"));
-        }
-        Ok(())
-    }
-
-    fn pose(&self, id: BodyId) -> Option<Pose> {
-        let State {
-            position, rotation, ..
-        } = *self.slots.state(id)?;
-        Some(Pose {
-            position,
-            rotation,
-            exact: true,
+    /// A prop, for what `act` does to no debris, on any driver.
+    fn prop(&self, act: &'static str, id: BodyId) -> Result<&Slot, Error> {
+        self.slots.prop(id).ok_or_else(|| Error::Refused {
+            act,
+            reason: format!("no prop has the id {id}"),
         })
     }
 
-    fn state(&self, id: BodyId) -> Option<State> {
-        self.slots.state(id).copied()
-    }
-
-    fn take_warnings(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.warnings)
-    }
-
-    fn set_velocity(
-        &mut self,
-        id: BodyId,
-        linear: [f32; 3],
-        angular: Option<[f32; 3]>,
-    ) -> Result<(), String> {
-        let slot = self.slot(id)?;
-        self.words.velocity(slot, linear);
-        if let Some(angular) = angular {
-            self.words.angular_velocity(slot, angular);
+    fn failed(reason: String) -> Error {
+        Error::Driver {
+            driver: Self::NAME.into(),
+            reason,
         }
-        if let Some(state) = self.slots.state_mut(id) {
-            state.linear = linear;
-            state.angular = angular.unwrap_or(state.angular);
-        }
-        Ok(())
-    }
-
-    fn impulse(
-        &mut self,
-        id: BodyId,
-        impulse: [f32; 3],
-        point: Option<[f32; 3]>,
-    ) -> Result<(), String> {
-        let slot = self.slot(id)?;
-        match point {
-            Some(point) => self.words.impulse_at(slot, impulse, point),
-            None => self.words.impulse(slot, impulse),
-        }
-        Ok(())
-    }
-
-    fn teleport(
-        &mut self,
-        id: BodyId,
-        position: [f32; 3],
-        rotation: [f32; 4],
-    ) -> Result<(), String> {
-        let slot = self.slot(id)?;
-        self.words.teleport(slot, position, rotation);
-        if let Some(state) = self.slots.state_mut(id) {
-            state.position = position;
-            state.rotation = rotation;
-        }
-        Ok(())
     }
 }

@@ -24,7 +24,7 @@
 //!
 //! | Role | In this crate |
 //! |---|---|
-//! | `Prop` | rigid bodies in Jolt: boxes, spheres, capsules, static triangle meshes |
+//! | `Prop` | rigid bodies in Jolt, static, kinematic or dynamic, their contacts, joints and scene queries |
 //! | `Debris` | the host's own GPU driver when it gives one; else Jolt, as decorative bodies |
 //! | `Character`, `Ragdoll`, `Vehicle`, `Wall`, `Cloth`, `Hair`, `Crowd` | refused with [`Error::UnservedRole`]; raw command words reach what Jolt has for them ([`jolt::Jolt::write`]) |
 //!
@@ -43,25 +43,36 @@
 //! may move to another thread, and takes calls from one thread at a time.
 
 mod body;
+mod check;
 pub mod debris;
 mod driver;
 mod error;
+mod filter;
 pub mod jolt;
 mod physics;
 mod router;
 mod settings;
+mod shape;
 mod world;
+
+/// The examples of the guide, compiled by `cargo test` so that they follow the code.
+#[cfg(doctest)]
+#[doc = include_str!("../../docs/rust.md")]
+struct Guide;
 
 /// The roles, printed from the one table every language shares (`core/roles.json`).
 mod roles {
     include!("../../core/roles.rs");
 }
 
-pub use body::{Body, CheckedBody, Motion, Shape, State};
+pub use body::{Body, CheckedBody, Motion, State};
 pub use driver::{BodyId, Driver, Pose};
 pub use error::Error;
+pub use filter::{Channels, Filter, channel};
+pub use jolt::{Contact, Drive, Hit, Joint, JointId, JointKind, Motor, QueryOptions};
 pub use physics::{Config, Physics};
 pub use roles::Role;
 pub use router::route;
 pub use settings::{GRAVITY, STEP};
+pub use shape::{Part, Shape};
 pub use world::Notice;

@@ -1,68 +1,68 @@
 //! The commands waiting for the next run, as the words `layout.h` lays out.
 
-use super::layout;
-use crate::{CheckedBody, Motion, Shape};
+use std::collections::HashMap;
+
+use super::{layout, shapes::ShapeWords};
+use crate::{Channels, CheckedBody, Motion, channel};
 
 /// Motions of ADD, which `layout.h` numbers in no table (`commands.cpp`, `add`).
 const STATIC: u32 = 0;
+const KINEMATIC: u32 = 1;
 const DYNAMIC: u32 = 2;
-/// The filters the library defines itself (`filters.cpp`, `clearFilters`): still ground that stops
-/// all, a loose body, a body that meets the static ones alone.
-const FILTER_OF_STATIC: u32 = 0;
-const FILTER_OF_MOVING: u32 = 1;
-const FILTER_OF_DECORATIVE: u32 = 2;
+/// The filters the library defines itself take the first ids (`filters.cpp`, `clearFilters`).
+const FIRST_FILTER: usize = 4;
 
 #[derive(Default)]
-pub struct Words(Vec<u32>);
+pub struct Words {
+    words: Vec<u32>,
+    /// The id of each filter defined, by its words: the library never forgets one.
+    filters: HashMap<[u32; 6], u32>,
+}
 
 impl Words {
     pub fn as_slice(&self) -> &[u32] {
-        &self.0
+        &self.words
     }
 
     /// Forgets the words, their memory kept for the next.
     pub fn clear(&mut self) {
-        self.0.clear();
+        self.words.clear();
     }
 
     pub fn words(&mut self, words: &[u32]) {
-        self.0.extend_from_slice(words);
+        self.words.extend_from_slice(words);
     }
 
-    fn floats(&mut self, floats: &[f32]) {
-        self.0.extend(floats.iter().map(|value| value.to_bits()));
+    pub fn floats(&mut self, floats: &[f32]) {
+        self.words
+            .extend(floats.iter().map(|value| value.to_bits()));
     }
 
     /// Creates `body` under the id `engine`.
     pub fn add(&mut self, engine: u32, body: &CheckedBody) {
-        let debris = body.role.meets_static_only();
-        let (motion, filter) = match body.motion {
-            Motion::Static => (STATIC, FILTER_OF_STATIC),
-            Motion::Dynamic if debris => (DYNAMIC, FILTER_OF_DECORATIVE),
-            Motion::Dynamic => (DYNAMIC, FILTER_OF_MOVING),
+        let motion = match body.motion {
+            Motion::Static => STATIC,
+            Motion::Kinematic => KINEMATIC,
+            Motion::Dynamic => DYNAMIC,
         };
-        let (kind, size) = match &body.shape {
-            Shape::Box { half_extents } => (layout::BOX, *half_extents),
-            Shape::Sphere { radius } => (layout::SPHERE, [*radius, 0.0, 0.0]),
-            Shape::Capsule {
-                half_height,
-                radius,
-            } => (layout::CAPSULE, [*half_height, *radius, 0.0]),
-            Shape::Mesh { .. } => (layout::TRIANGLES, [0.0; 3]),
-        };
-        let (positions, indices): (&[[f32; 3]], &[[u32; 3]]) = match &body.shape {
-            Shape::Mesh { positions, indices } => (&positions[..], &indices[..]),
-            _ => (&[], &[]),
-        };
+        let filter = self.filter(body);
+        let ShapeWords {
+            kind,
+            size,
+            vertices,
+            data,
+        } = ShapeWords::from(&body.shape);
         let mut flags = 0;
         for (on, flag) in [
-            (debris, layout::DECORATIVE),
+            (body.role.meets_static_only(), layout::DECORATIVE),
             (body.continuous, layout::CCD),
             (body.asleep, layout::ASLEEP),
+            (body.sensor, layout::SENSOR),
+            (body.tells_contacts(), layout::EVENTS),
         ] {
             flags |= if on { flag } else { 0 };
         }
-        let start = self.0.len();
+        let start = self.words.len();
         self.words(&[layout::ADD, engine, motion, filter, kind, flags]);
         self.floats(&body.position);
         self.floats(&body.rotation);
@@ -71,14 +71,48 @@ impl Words {
         self.floats(&[body.mass.unwrap_or(0.0), body.density]);
         self.floats(&[body.friction, body.restitution, body.gravity_scale]);
         self.floats(&body.damping);
-        // Vertices, then indices: `CheckedBody` keeps both counts within 32 bits.
-        self.words(&[positions.len() as u32, indices.as_flattened().len() as u32]);
+        // `CheckedBody` keeps both counts within 32 bits.
+        self.words(&[vertices.len() as u32, data.len() as u32]);
         self.floats(&[body.max_angular_velocity]);
         // The centre of mass stays the shape's, and the inertia as it is.
         self.floats(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
-        debug_assert_eq!(self.0.len() - start, layout::ADD_WORDS as usize);
-        self.floats(positions.as_flattened());
-        self.words(indices.as_flattened());
+        debug_assert_eq!(self.words.len() - start, layout::ADD_WORDS as usize);
+        self.floats(vertices.as_flattened());
+        self.words(&data);
+    }
+
+    /// The id of the filter of `body`, defined by the first body that has it.
+    fn filter(&mut self, body: &CheckedBody) -> u32 {
+        let filter = body.filter();
+        let debris = body.role.meets_static_only();
+        // Debris stop on the static bodies alone, and no query meets them: a GPU's answer none.
+        let stops = if debris {
+            Channels::of(&[channel::STATIC])
+        } else {
+            filter.stops
+        };
+        let mut switches = layout::FILTER_PHYSICS;
+        for (on, switch) in [
+            (!debris, layout::FILTER_QUERY),
+            (body.motion == Motion::Static, layout::FILTER_STILL),
+        ] {
+            switches |= if on { switch } else { 0 };
+        }
+        let ([a, b], [c, d]) = (stops.words(), filter.senses.words());
+        let words = [filter.channel.into(), switches, a, b, c, d];
+        if let Some(id) = self.filters.get(&words) {
+            return *id;
+        }
+        let id = (FIRST_FILTER + self.filters.len()) as u32;
+        self.filters.insert(words, id);
+        self.words(&[layout::FILTER, id]);
+        self.words(&words);
+        id
+    }
+
+    /// Whether `body` needs one filter more than the library can name.
+    pub fn out_of_filters(&self) -> bool {
+        FIRST_FILTER + self.filters.len() >= layout::MAX_FILTERS as usize
     }
 
     /// Removes a body for good; what rested on it is woken.
@@ -88,6 +122,13 @@ impl Words {
 
     pub fn teleport(&mut self, slot: u32, position: [f32; 3], rotation: [f32; 4]) {
         self.words(&[layout::TELEPORT, slot]);
+        self.floats(&position);
+        self.floats(&rotation);
+    }
+
+    /// Sends a kinematic body to a place, which it reaches as the next step ends.
+    pub fn move_kinematic(&mut self, slot: u32, position: [f32; 3], rotation: [f32; 4]) {
+        self.words(&[layout::MOVE_KINEMATIC, slot]);
         self.floats(&position);
         self.floats(&rotation);
     }
