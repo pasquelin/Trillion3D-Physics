@@ -5,7 +5,8 @@ import type { CommandWriter } from './commands.ts'
 import { JOINT, MOTOR, NO_INDEX, OP } from './layout.ts'
 
 export type Motor = {
-  /** Drives to a speed or holds a place. */
+  /** Drives to a speed, or to a place by a soft spring: a body far from its hinge swings about it
+   *  before it settles. */
   type: 'velocity' | 'position'
   /** A hinge's, rad/s or rad; a slider's, m/s or m: of `a` as seen from `b`. */
   target: number
