@@ -40,10 +40,10 @@ bounded lot each with its files named; none stages, amends, stashes, resets, swi
    request (`Closes #n`).
 6. Every To-do and Proof item of the issue is delivered; none left out without the boss's yes.
 7. **Jolt is consumed, never edited.** `JoltPhysics/` is the pinned upstream; a need Jolt does not
-   meet is met in `src/` through its public API. A new pin is its own issue, with
+   meet is met in `drivers/jolt/` through its public API. A new pin is its own issue, with
    THIRD_PARTY_NOTICES.md and the engine's caches in mind (a new Jolt is a new cook).
-   `src/layout.h`, `src/hypot.h` and `src/waveModel.h` are printed by the engine
-   (`scripts/build/generate-shared-rules.ts`) and change only there.
+   `drivers/jolt/world/layout.h`, `drivers/jolt/world/hypot.h` and `drivers/jolt/water/waveModel.h`
+   are printed by the engine (`scripts/build/generate-shared-rules.ts`) and change only there.
 8. Commits: no trailer, co-author, tool name or forced identity.
 9. **Before a merge**, on the diff that merges: the `simplify` review, then the `code-review` one,
    by sessions that wrote none of it; cure and repeat until a round finds no high or medium defect,
@@ -53,3 +53,15 @@ bounded lot each with its files named; none stages, amends, stashes, resets, swi
 Rule numbers are cited from other files: a rule keeps its number. Before you stop, nothing of
 yours is left: the worktree, merged branches, your processes and build folders go; unmerged work
 stays on its branch, named in your last word to the boss.
+
+## Façon d'écrire : ASD-STE100
+
+Toute réponse au mainteneur, tout rapport d'agent et tout texte de règles suit les principes
+d'ASD-STE100 (Simplified Technical English, la norme de l'aéronautique), appliqués à la langue du texte :
+- Une phrase = une idée. Consigne : 20 mots au plus. Explication : 25 mots au plus.
+- Une consigne commence par son verbe (« Lance… », « Vérifie… »).
+- Voix active. Le sujet dit qui fait quoi.
+- Un mot = un seul sens. Toujours le même mot pour la même chose.
+- Pas plus de 3 noms à la suite. Pas de jargon ni de sigle sans explication.
+- Paragraphe : 6 phrases au plus. Les étapes en liste ou en tableau.
+- Le résultat d'abord, puis le détail utile. Rien de superflu.

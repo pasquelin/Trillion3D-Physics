@@ -1,13 +1,13 @@
 // The compiler's physics cook (`packages/asset-compiler-rust`, stage `physics-cook`): native Jolt,
 // from the same pinned submodule as the web module, turns triangles into shapes and writes them
-// with Jolt's own binary state (`src/blob.h`), so the physics worker restores them without
-// building a tree or a hull; a soft body's settings are built as the worker builds them
-// (`src/softSettings.h`) and written the same way. Every entry point returns 0 on success, else 1
-// and Jolt's error text in place of the bytes; either stays valid until the calling thread's next
-// call.
-#include "../src/blob.h"
-#include "../src/mesh.h"
-#include "../src/softSettings.h"
+// with Jolt's own binary state (`drivers/jolt/world/blob.h`), so the physics worker restores them
+// without building a tree or a hull; a soft body's settings are built as the worker builds them
+// (`drivers/jolt/soft/softSettings.h`) and written the same way. Every entry point returns 0 on
+// success, else 1 and Jolt's error text in place of the bytes; either stays valid until the calling
+// thread's next call.
+#include "world/blob.h"
+#include "world/mesh.h"
+#include "soft/softSettings.h"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
@@ -60,7 +60,8 @@ extern "C" {
 
 /// A static triangle mesh: `vertexCount` points (3 floats each) and `triangleCount` triangles (3
 /// indices each). It carries no material: a tile is of its collider's, named in `physics.json`. A tile
-/// Jolt would thin is cooked scaled up and wrapped in a `ScaledShape` of the inverse (`src/mesh.h`).
+/// Jolt would thin is cooked scaled up and wrapped in a `ScaledShape` of the inverse
+/// (`drivers/jolt/world/mesh.h`).
 uint32_t cook_mesh(const float *vertices, uint32_t vertexCount, const uint32_t *indices, uint32_t triangleCount,
                    const uint8_t **out, uint32_t *bytes) {
   start();

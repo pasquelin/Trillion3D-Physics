@@ -1,0 +1,75 @@
+# The crate sits at the repository's root because a package holds nothing above its own folder, and
+# this one builds Jolt, `drivers/jolt` and `CMakeLists.txt` from source. Its Rust is all in `rust/`.
+[package]
+name = "trillion3d-physics"
+version = "0.1.1"
+edition = "2024"
+rust-version = "1.86"
+license = "MIT"
+description = "Game physics by role: name what a body is, and a router picks the engine that runs it. Jolt Physics inside."
+repository = "https://github.com/pasquelin/Trillion3D-Physics"
+readme = "README.md"
+keywords = ["physics", "jolt", "gamedev", "simulation", "collision"]
+categories = ["game-development", "simulation", "external-ffi-bindings"]
+build = "rust/build.rs"
+# One copy of the C library in a program: it holds one world (`rust/src/jolt/module.rs`).
+links = "trillion3dPhysics"
+autotests = false
+autoexamples = false
+# What the build reads, and no more: neither Jolt's samples, tests, assets nor documentation.
+include = [
+  "/LICENSE",
+  "/README.md",
+  "/THIRD_PARTY_NOTICES.md",
+  "/CMakeLists.txt",
+  "/rust/**",
+  "/core/roles.rs",
+  "/drivers/jolt/**",
+  "/drivers/debris-gpu/debrisStep.wgsl",
+  "/drivers/debris-gpu/debrisLayout.ts",
+  # CMake names the native bench as it configures, though this build never compiles it.
+  "/bench/native.cpp",
+  "/bench/commands.h",
+  "/JoltPhysics/LICENSE",
+  "/JoltPhysics/Build/CMakeLists.txt",
+  "/JoltPhysics/Jolt/**",
+]
+
+[lib]
+path = "rust/src/lib.rs"
+
+[features]
+default = ["ragdoll"]
+# The ragdoll module of the Jolt driver (`-DRAGDOLL=ON`); without it its commands are refused.
+ragdoll = []
+
+[build-dependencies]
+cmake = "0.1.58"
+
+[[test]]
+name = "bodies"
+path = "rust/tests/bodies.rs"
+
+[[test]]
+name = "joints"
+path = "rust/tests/joints.rs"
+
+[[test]]
+name = "meetings"
+path = "rust/tests/meetings.rs"
+
+[[test]]
+name = "motion"
+path = "rust/tests/motion.rs"
+
+[[test]]
+name = "one_world"
+path = "rust/tests/one_world.rs"
+
+[[test]]
+name = "shapes"
+path = "rust/tests/shapes.rs"
+
+[[example]]
+name = "drop"
+path = "rust/examples/drop.rs"

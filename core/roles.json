@@ -1,0 +1,11 @@
+{
+  "prop": { "drivers": ["jolt"], "meets": "all" },
+  "character": { "drivers": ["jolt"], "meets": "all" },
+  "ragdoll": { "drivers": ["jolt"], "meets": "all" },
+  "vehicle": { "drivers": ["jolt"], "meets": "all" },
+  "wall": { "drivers": ["jolt"], "meets": "all" },
+  "cloth": { "drivers": ["jolt"], "meets": "all" },
+  "hair": { "drivers": ["jolt"], "meets": "all" },
+  "crowd": { "drivers": ["jolt"], "meets": "all" },
+  "debris": { "drivers": ["debris-gpu", "jolt"], "meets": "static" }
+}
