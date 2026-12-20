@@ -1,34 +1,31 @@
 //! A body as the game writes it, and as the drivers read it: every field checked.
 
-use std::{ops::Deref, sync::Arc};
+use std::ops::Deref;
 
-use crate::{Error, Role};
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Shape {
-    Box {
-        half_extents: [f32; 3],
-    },
-    Sphere {
-        radius: f32,
-    },
-    /// Upright along y: `half_height` is its cylinder's alone, without the two half balls.
-    Capsule {
-        half_height: f32,
-        radius: f32,
-    },
-    /// Static. Each triangle counter-clockwise seen from its front.
-    Mesh {
-        positions: Arc<[[f32; 3]]>,
-        indices: Arc<[[u32; 3]]>,
-    },
-}
+use crate::{
+    Error, Filter, Role, Shape, channel,
+    check::{above, finite, invalid, not_below, unit},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Motion {
+    /// It never moves.
     Static,
+    /// It goes where [`move_to`](crate::Physics::move_to) sends it, and nothing stops it.
+    Kinematic,
+    /// It moves by forces.
     #[default]
     Dynamic,
+}
+
+impl Motion {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Static => "static",
+            Self::Kinematic => "kinematic",
+            Self::Dynamic => "dynamic",
+        }
+    }
 }
 
 /// Where a body is and how it moves.
@@ -52,7 +49,7 @@ impl State {
         finite("linear", &self.linear)?;
         finite("angular", &self.angular)?;
         Ok(Self {
-            rotation: unit(self.rotation)?,
+            rotation: unit("rotation", self.rotation)?,
             ..self
         })
     }
@@ -87,6 +84,13 @@ pub struct Body {
     pub max_angular_velocity: f32,
     /// Swept along its move, so that it passes through nothing however fast it goes.
     pub continuous: bool,
+    /// Its contacts are told after each step, with any body
+    /// ([`contacts`](crate::Physics::contacts)).
+    pub contacts: bool,
+    /// It stops nothing and nothing stops it: it tells, as contacts, what it overlaps.
+    pub sensor: bool,
+    /// What it stops and what it senses; none, every body stops every other.
+    pub filter: Option<Filter>,
 }
 
 impl Default for Body {
@@ -110,6 +114,9 @@ impl Default for Body {
             damping: [0.01, 0.0],
             max_angular_velocity: 20.0 * std::f32::consts::PI,
             continuous: false,
+            contacts: false,
+            sensor: false,
+            filter: None,
         }
     }
 }
@@ -167,22 +174,75 @@ impl CheckedBody {
             ..body
         }))
     }
+
+    /// Its filter, the usual one where the game gave none.
+    pub fn filter(&self) -> Filter {
+        let usual = match self.motion {
+            _ if self.sensor => channel::SENSOR,
+            Motion::Static => channel::STATIC,
+            Motion::Kinematic | Motion::Dynamic => channel::MOVING,
+        };
+        let filter = self.0.filter.unwrap_or(Filter::on(usual));
+        Filter {
+            stops: filter.stops.without(filter.senses),
+            ..filter
+        }
+    }
+
+    /// Whether it asks for its contacts: a sensor does.
+    pub fn tells_contacts(&self) -> bool {
+        self.contacts || self.sensor
+    }
+
+    /// Whether it is static and debris stop on it: on every driver alike.
+    pub(crate) fn stops_debris(&self) -> bool {
+        let Filter { channel, stops, .. } = self.filter();
+        self.motion == Motion::Static
+            && !self.sensor
+            && channel == channel::STATIC
+            && stops.contains(channel::MOVING)
+    }
+}
+
+/// What the role and the motion of a body rule out among its options.
+fn refuse_misfits(body: &Body) -> Result<(), Error> {
+    let (role, motion) = (body.role.name(), body.motion.name());
+    if body.motion != Motion::Dynamic && (body.linear != [0.0; 3] || body.angular != [0.0; 3]) {
+        return Err(invalid(format!("a {motion} body takes no speed")));
+    }
+    if let Some(filter) = body.filter {
+        filter.check()?;
+        if body.motion != Motion::Static && filter.channel == channel::STATIC {
+            return Err(invalid(format!(
+                "channel {} is the static bodies', and this one moves",
+                channel::STATIC
+            )));
+        }
+    }
+    if !body.role.meets_static_only() {
+        return Ok(());
+    }
+    if body.motion != Motion::Dynamic {
+        return Err(invalid(format!(
+            "a {role} body is {motion}: it moves by itself, and meets static ones alone"
+        )));
+    }
+    if body.sensor || body.filter.is_some() {
+        return Err(invalid(format!(
+            "a {role} body takes no sensor and no filter: its role says what it meets"
+        )));
+    }
+    Ok(())
 }
 
 impl TryFrom<Body> for CheckedBody {
     type Error = Error;
 
     fn try_from(body: Body) -> Result<Self, Error> {
-        if body.motion == Motion::Static && body.role.meets_static_only() {
-            return Err(invalid(format!(
-                "a {} body is static, and meets the static ones alone",
-                body.role.name()
-            )));
-        }
-        check_shape(&body.shape)?;
         finite("position", &body.position)?;
         finite("linear", &body.linear)?;
         finite("angular", &body.angular)?;
+        refuse_misfits(&body)?;
         finite("gravity_scale", &[body.gravity_scale])?;
         if let Some(mass) = body.mass {
             above("mass", mass)?;
@@ -194,85 +254,9 @@ impl TryFrom<Body> for CheckedBody {
         not_below("linear damping", body.damping[0])?;
         not_below("angular damping", body.damping[1])?;
         Ok(Self(Body {
-            rotation: unit(body.rotation)?,
+            rotation: unit("rotation", body.rotation)?,
+            shape: body.shape.checked()?,
             ..body
         }))
     }
-}
-
-/// The most vertices or triangles of one mesh: its command words then count in 32 bits.
-const MESH_LIMIT: usize = 1 << 28;
-
-fn check_shape(shape: &Shape) -> Result<(), Error> {
-    match shape {
-        Shape::Box { half_extents } => half_extents
-            .iter()
-            .try_for_each(|half| above("a half extent", *half)),
-        Shape::Sphere { radius } => above("radius", *radius),
-        Shape::Capsule {
-            half_height,
-            radius,
-        } => {
-            above("half_height", *half_height)?;
-            above("radius", *radius)
-        }
-        Shape::Mesh { positions, indices } => {
-            if positions.len() > MESH_LIMIT || indices.len() > MESH_LIMIT {
-                return Err(invalid(format!(
-                    "a mesh has over {MESH_LIMIT} vertices or triangles"
-                )));
-            }
-            if indices.is_empty() {
-                return Err(invalid("the mesh has no triangle".into()));
-            }
-            finite("the mesh positions", positions.as_flattened())?;
-            match indices
-                .as_flattened()
-                .iter()
-                .find(|index| **index as usize >= positions.len())
-            {
-                None => Ok(()),
-                Some(index) => Err(invalid(format!(
-                    "the mesh index {index} names no vertex of its {}",
-                    positions.len()
-                ))),
-            }
-        }
-    }
-}
-
-pub(crate) fn invalid(why: String) -> Error {
-    Error::InvalidBody(why)
-}
-
-pub(crate) fn finite(what: &str, values: &[f32]) -> Result<(), Error> {
-    match values.iter().find(|value| !value.is_finite()) {
-        None => Ok(()),
-        Some(value) => Err(invalid(format!("{what} holds {value}, no finite number"))),
-    }
-}
-
-fn above(what: &str, value: f32) -> Result<(), Error> {
-    if value.is_finite() && value > 0.0 {
-        return Ok(());
-    }
-    Err(invalid(format!("{what} is {value}, not a number above 0")))
-}
-
-fn not_below(what: &str, value: f32) -> Result<(), Error> {
-    if value.is_finite() && value >= 0.0 {
-        return Ok(());
-    }
-    Err(invalid(format!("{what} is {value}, not a number from 0")))
-}
-
-/// `rotation` at a length of 1, measured in 64 bits, where no finite quaternion overflows.
-pub(crate) fn unit(rotation: [f32; 4]) -> Result<[f32; 4], Error> {
-    finite("rotation", &rotation)?;
-    let wide = rotation.map(f64::from);
-    let length = wide.iter().map(|value| value * value).sum::<f64>().sqrt();
-    if length == 0.0 {
-        return Err(invalid("rotation is a quaternion of zeros".into()));
-    }
-    Ok(wide.map(|value| (value / length) as f32))
 }

@@ -1,8 +1,9 @@
 use std::any::Any;
 
 use crate::{
-    Body, BodyId, Driver, Error, GRAVITY, Notice, Pose, Role,
-    body::finite,
+    Body, BodyId, Contact, Driver, Error, GRAVITY, Hit, Joint, JointId, Motor, Notice, Pose,
+    QueryOptions, Role, Shape,
+    check::finite,
     jolt::{Budget, Jolt},
     world::World,
 };
@@ -104,6 +105,17 @@ impl Physics {
         self.world.impulse(id, impulse, point)
     }
 
+    /// Sends a kinematic body to a place, which it reaches as the next step ends, pushing what is in
+    /// its way; no `rotation` keeps its turn. It then stays there.
+    pub fn move_to(
+        &mut self,
+        id: BodyId,
+        position: [f32; 3],
+        rotation: Option<[f32; 4]>,
+    ) -> Result<(), Error> {
+        self.world.move_to(id, position, rotation)
+    }
+
     /// Puts a body elsewhere at once, its speed kept; no `rotation` keeps its turn.
     pub fn teleport(
         &mut self,
@@ -112,6 +124,65 @@ impl Physics {
         rotation: Option<[f32; 4]>,
     ) -> Result<(), Error> {
         self.world.teleport(id, position, rotation)
+    }
+
+    /// The bodies that began or ceased to touch in the last step, where one of the two asked for its
+    /// contacts. One that falls asleep leaves what it touches, and enters again as it wakes.
+    pub fn contacts(&self) -> &[Contact] {
+        self.driver::<Jolt>().map_or(&[], Jolt::contacts)
+    }
+
+    /// The first body a ray meets from `origin` along `travel`, metres: its length is the ray's.
+    pub fn cast_ray(
+        &mut self,
+        origin: [f32; 3],
+        travel: [f32; 3],
+        options: &QueryOptions,
+    ) -> Result<Option<Hit>, Error> {
+        self.jolt().cast_ray(origin, travel, options)
+    }
+
+    /// The first body a sphere, a box or a capsule meets, moved without a turn from `origin` along
+    /// `travel`.
+    pub fn cast_shape(
+        &mut self,
+        shape: &Shape,
+        origin: [f32; 3],
+        travel: [f32; 3],
+        options: &QueryOptions,
+    ) -> Result<Option<Hit>, Error> {
+        self.jolt().cast_shape(shape, origin, travel, options)
+    }
+
+    /// The bodies a sphere, a box or a capsule at a place overlaps, in no order to count on. One that raw
+    /// command words added has no id, and is left out.
+    pub fn overlap(
+        &mut self,
+        shape: &Shape,
+        position: [f32; 3],
+        rotation: [f32; 4],
+        options: &QueryOptions,
+    ) -> Result<Vec<BodyId>, Error> {
+        self.jolt().overlap(shape, position, rotation, options)
+    }
+
+    /// Joins two bodies where they are.
+    pub fn add_joint(&mut self, joint: &Joint) -> Result<JointId, Error> {
+        self.jolt().add_joint(joint)
+    }
+
+    /// Takes a joint out; its bodies are woken.
+    pub fn remove_joint(&mut self, id: JointId) -> Result<(), Error> {
+        self.jolt().remove_joint(id)
+    }
+
+    /// Drives a hinge or a slider by `motor`, or lets it free without one.
+    pub fn set_motor(&mut self, id: JointId, motor: Option<Motor>) -> Result<(), Error> {
+        self.jolt().set_motor(id, motor)
+    }
+
+    fn jolt(&mut self) -> &mut Jolt {
+        self.driver_mut().expect("`new` gives the world its Jolt")
     }
 
     /// What happened since the last call that no result told: see [`Notice`].

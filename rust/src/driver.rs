@@ -27,7 +27,10 @@ pub struct Pose {
 /// what it holds.
 ///
 /// The world calls [`add`](Driver::add) only for a body [`serves`](Driver::serves) took, and the
-/// calls that name a body only for one the driver holds. Reasons are whole phrases, shown to people.
+/// calls that name a body only for one the driver holds. [`serves`](Driver::serves) refuses a body
+/// that asks what the driver cannot do, so that the next one takes it: contacts
+/// ([`tells_contacts`](CheckedBody::tells_contacts)) or a sweep (`continuous`) among others.
+/// Reasons are whole phrases, shown to people.
 pub trait Driver: Any + Send {
     /// The name `core/roles.json` knows it by.
     fn name(&self) -> &'static str;
@@ -50,7 +53,7 @@ pub trait Driver: Any + Send {
     fn take_warnings(&mut self) -> Vec<String> {
         Vec::new()
     }
-    /// Every static body, told to a driver whose own bodies meet them without it simulating them.
+    /// Every static body debris stop on, told to each driver, the one that simulates it too.
     fn add_static(&mut self, _id: BodyId, _body: &CheckedBody) {}
     fn remove_static(&mut self, _id: BodyId) {}
 
@@ -67,6 +70,15 @@ pub trait Driver: Any + Send {
         _id: BodyId,
         _impulse: [f32; 3],
         _point: Option<[f32; 3]>,
+    ) -> Result<(), String> {
+        Err(UNABLE.into())
+    }
+    /// Sends a kinematic body to a place, which it reaches as the next step ends.
+    fn move_to(
+        &mut self,
+        _id: BodyId,
+        _position: [f32; 3],
+        _rotation: [f32; 4],
     ) -> Result<(), String> {
         Err(UNABLE.into())
     }

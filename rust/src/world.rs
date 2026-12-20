@@ -83,7 +83,7 @@ impl World {
         let id = BodyId(self.last + 1);
         let driver = self.place(id, &body)?;
         self.last = id.0;
-        if body.motion == Motion::Static {
+        if body.stops_debris() {
             for other in &mut self.drivers {
                 other.add_static(id, &body);
             }

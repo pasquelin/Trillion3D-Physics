@@ -8,10 +8,13 @@ use crate::{Error, STEP, settings::RESTITUTION_THRESHOLD};
 /// A pose record: `engine id | ASLEEP_BIT`, then position, rotation, linear and angular speed.
 pub type Record = [u32; layout::POSE_WORDS as usize];
 
+/// An event record: its type, the engine ids of its two bodies, an impulse and a point.
+pub type Event = [u32; layout::EVENT_WORDS as usize];
+
 /// Bytes of scratch memory in a step; one that needs more takes it from the heap.
 const TEMP_BYTES: u32 = 16 << 20;
-/// Contact events a step may write; this crate asks for none, a host's raw words may.
-const EVENTS: u32 = 4096;
+/// The most contact events of one step.
+pub const EVENTS: u32 = 4096;
 /// The buffers of `jolt_buffer`.
 const COMMANDS: u32 = 0;
 const POSES: u32 = 1;
@@ -153,6 +156,60 @@ impl Module {
                 .map(|i| ffi::jolt_diverged(i))
                 .collect()
         }
+    }
+
+    /// The contact events of the last run.
+    pub fn events(&mut self) -> Result<Vec<Event>, String> {
+        // SAFETY: the world is open and called by its one owner.
+        let count = unsafe { ffi::jolt_event_count() };
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let events = self.buffer(EVENT_RECORDS, 0)?;
+        // SAFETY: the library counts the records it wrote in this buffer, of plain words; they are
+        // copied before its next call.
+        let events = unsafe { std::slice::from_raw_parts(events.cast::<Event>(), count as usize) };
+        Ok(events.to_vec())
+    }
+
+    /// The enters the last run had no room for, and the leaves, which the next one writes.
+    pub fn untold(&mut self) -> (u32, u32) {
+        // SAFETY: the world is open and called by its one owner.
+        unsafe { (ffi::jolt_dropped_events(), ffi::jolt_owed_leaves()) }
+    }
+
+    /// The first body a ray or a swept shape meets.
+    pub fn cast(
+        &mut self,
+        query: &[u32; layout::CAST_WORDS as usize],
+    ) -> Option<[u32; layout::HIT_WORDS as usize]> {
+        // SAFETY: the world is open and called by its one owner. The buffer holds the one query asked
+        // for, and the answer the one hit, of plain words, copied before the next call.
+        let hit = unsafe {
+            ffi::jolt_cast_buffer(1).copy_from_nonoverlapping(query.as_ptr(), query.len());
+            ffi::jolt_cast(1)
+                .cast::<[u32; layout::HIT_WORDS as usize]>()
+                .read()
+        };
+        (hit[layout::HIT_AT_BODY as usize] != layout::MISS).then_some(hit)
+    }
+
+    /// The engine ids of the bodies a shape overlaps.
+    pub fn overlap(&mut self, query: &[u32; layout::OVERLAP_WORDS as usize]) -> Vec<u32> {
+        const HIT: usize = layout::OVERLAP_HIT_WORDS as usize;
+        // SAFETY: the world is open and called by its one owner; the buffer holds one query.
+        let count = unsafe {
+            ffi::jolt_overlap_buffer().copy_from_nonoverlapping(query.as_ptr(), query.len());
+            ffi::jolt_overlap() as usize
+        };
+        if count == 0 {
+            return Vec::new();
+        }
+        // SAFETY: the library counts the hits it keeps there, of plain words, until its next query.
+        let hits = unsafe {
+            std::slice::from_raw_parts(ffi::jolt_overlap_hits().cast::<[u32; HIT]>(), count)
+        };
+        hits.iter().map(|hit| hit[0]).collect()
     }
 
     /// The fields of the budget the last step's collision ran out of.

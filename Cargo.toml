@@ -51,8 +51,24 @@ name = "bodies"
 path = "rust/tests/bodies.rs"
 
 [[test]]
+name = "joints"
+path = "rust/tests/joints.rs"
+
+[[test]]
+name = "meetings"
+path = "rust/tests/meetings.rs"
+
+[[test]]
+name = "motion"
+path = "rust/tests/motion.rs"
+
+[[test]]
 name = "one_world"
 path = "rust/tests/one_world.rs"
+
+[[test]]
+name = "shapes"
+path = "rust/tests/shapes.rs"
 
 [[example]]
 name = "drop"

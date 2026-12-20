@@ -22,4 +22,12 @@ unsafe extern "C" {
     pub fn jolt_refused(i: u32) -> u32;
     pub fn jolt_diverged_count() -> u32;
     pub fn jolt_diverged(i: u32) -> u32;
+    pub fn jolt_event_count() -> u32;
+    pub fn jolt_dropped_events() -> u32;
+    pub fn jolt_owed_leaves() -> u32;
+    pub fn jolt_cast_buffer(count: u32) -> *mut u32;
+    pub fn jolt_cast(count: u32) -> *const u32;
+    pub fn jolt_overlap_buffer() -> *mut u32;
+    pub fn jolt_overlap() -> u32;
+    pub fn jolt_overlap_hits() -> *const u32;
 }

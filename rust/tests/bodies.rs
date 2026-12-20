@@ -1,59 +1,12 @@
-//! Rigid bodies in the real Jolt. The process has one world, so the tests share it, each on ground
-//! of its own, far from the others'; one at a time, as `cargo test` runs them on several threads.
-
-use std::sync::{LazyLock, Mutex, MutexGuard};
+//! Rigid bodies in the real Jolt.
 
 use trillion3d_physics::{
-    Body, BodyId, Config, Error, Motion, Notice, Physics, Role, STEP, Shape, debris,
-    jolt::{Jolt, layout},
+    Body, Error, Motion, Notice, QueryOptions, Role, Shape, debris,
+    jolt::{Budget, Jolt, layout},
 };
 
-static WORLD: LazyLock<Mutex<Physics>> =
-    LazyLock::new(|| Mutex::new(Physics::new(Config::default()).expect("the first world")));
-
-/// The shared world, whatever became of a test that held it.
-fn world() -> MutexGuard<'static, Physics> {
-    WORLD.lock().unwrap_or_else(|failed| failed.into_inner())
-}
-
-/// Still ground about `x`, its top at a height of 0.
-fn floor(physics: &mut Physics, x: f32) -> BodyId {
-    let shape = Shape::Box {
-        half_extents: [10.0, 0.5, 10.0],
-    };
-    let position = [x, -0.5, 0.0];
-    physics
-        .add(Body {
-            shape,
-            position,
-            motion: Motion::Static,
-            ..Body::default()
-        })
-        .unwrap()
-}
-
-/// A box of one metre, its centre at `height` above the ground.
-fn boxed(x: f32, height: f32) -> Body {
-    Body {
-        position: [x, height, 0.0],
-        ..Body::default()
-    }
-}
-
-fn run(physics: &mut Physics, seconds: f32) {
-    for _ in 0..(seconds / STEP).round() as u32 {
-        physics.step(STEP).unwrap();
-    }
-}
-
-fn height(physics: &Physics, id: BodyId) -> f32 {
-    physics.pose(id).unwrap().position[1]
-}
-
-/// Whether `value` is `wanted` to two centimetres: a contact lets bodies sink half a centimetre.
-fn near(value: f32, wanted: f32) -> bool {
-    (value - wanted).abs() < 0.02
-}
+mod support;
+use support::{boxed, floor, height, near, run, world};
 
 #[test]
 fn bodies_of_each_shape_fall_and_rest_on_a_floor() {
@@ -243,4 +196,38 @@ fn raw_words_reach_jolt() {
     unsafe { jolt.write(&[layout::GRAVITY_SCALE, slot, 0.0_f32.to_bits()]) };
     run(physics, 1.0);
     assert!(near(height(physics, id), 5.0));
+}
+
+#[test]
+fn a_query_gives_no_id_to_a_body_of_raw_words() {
+    let physics = &mut *world();
+    // A static ball of radius 1, under the library's own filter of still ground.
+    let mut words = vec![
+        layout::ADD,
+        Budget::default().bodies - 1,
+        0,
+        0,
+        layout::SPHERE,
+        0,
+    ];
+    let place = [600.0, 5.0, 0.0];
+    let floats = [
+        &place[..],
+        &[0.0, 0.0, 0.0, 1.0],
+        &[1.0, 0.0, 0.0],
+        &[1.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0],
+        &[0.0, 0.0],
+        &[47.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+    ];
+    words.extend(floats.concat().iter().map(|value: &f32| value.to_bits()));
+    assert_eq!(words.len(), layout::ADD_WORDS as usize);
+    // SAFETY: one whole ADD, which counts no vertex and no index.
+    unsafe { physics.driver_mut::<Jolt>().unwrap().write(&words) };
+    let options = QueryOptions::default();
+    let hit = physics.cast_ray([600.0, 9.0, 0.0], [0.0, -9.0, 0.0], &options);
+    let hit = hit.unwrap().unwrap();
+    assert!(hit.id.is_none() && near(hit.point[1], 6.0));
+    let shape = Shape::Sphere { radius: 2.0 };
+    let met = physics.overlap(&shape, place, [0.0, 0.0, 0.0, 1.0], &options);
+    assert_eq!(met, Ok(vec![]));
 }
