@@ -4,7 +4,7 @@ import type { Body } from '../body.ts'
 import type { Driver, Pose } from '../driver.ts'
 import { GRAVITY, PENETRATION_SLOP, RESTITUTION_THRESHOLD, STEP } from '../settings.ts'
 import { numbers, unit } from '../check.ts'
-import { CommandWriter } from './commands.ts'
+import { CommandWriter, KEPT_WORDS } from './commands.ts'
 import { readContacts, type Contact } from './contacts.ts'
 import { createJoints } from './joints.ts'
 import { ASLEEP_BIT, BODY_INDEX, GENERATION_SHIFT, GENERATIONS, POSE_WORDS } from './layout.ts'
@@ -32,7 +32,9 @@ export type JoltDriver = Awaited<ReturnType<typeof createJoltDriver>>
 
 export async function createJoltDriver(options: JoltDriverOptions) {
   const { wasm, gravity = GRAVITY, onWarning, ...asked } = options
-  const budget = { ...DEFAULT_BUDGET, ...asked }
+  const given = Object.entries(asked).filter(([, value]) => value !== undefined),
+    budget: JoltBudget = { ...DEFAULT_BUDGET, ...Object.fromEntries(given) },
+    pull = numbers('gravity', gravity, 3)
   const module = await openJolt(wasm, budget, {
     step: STEP,
     restitutionThreshold: RESTITUTION_THRESHOLD,
@@ -55,7 +57,7 @@ export async function createJoltDriver(options: JoltDriverOptions) {
     /** The contacts of the last step, and those told since. */
     contacts: Contact[] = [],
     newer: Contact[] = []
-  commands.gravity(gravity)
+  commands.gravity(pull)
 
   const entryOf = (id: number) => {
     const entry = held.get(id)
@@ -93,6 +95,13 @@ export async function createJoltDriver(options: JoltDriverOptions) {
   function setPlace(slot: number, position: ArrayLike<number>, rotation: ArrayLike<number>) {
     states.set(position, STATE * slot)
     states.set(rotation, STATE * slot + 3)
+  }
+  function setSpeed(slot: number, linear: ArrayLike<number>, angular?: ArrayLike<number>) {
+    commands.velocity(slot, linear)
+    states.set(linear, STATE * slot + 7)
+    if (!angular) return
+    commands.angularVelocity(slot, angular)
+    states.set(angular, STATE * slot + 10)
   }
   /** The slot of a dynamic body, refused to `act` otherwise. */
   function dynamicSlot(act: string, id: number) {
@@ -139,6 +148,9 @@ export async function createJoltDriver(options: JoltDriverOptions) {
       if (id !== undefined && id !== added) warn(`Jolt refused the shape of the body ${id}`)
     return added !== undefined && refused.includes(added)
   }
+  /** Runs the waiting commands once they are many: a game that writes without a step, its world
+   *  paused, would have them grow for ever. */
+  const runMany = () => void (commands.length > KEPT_WORDS && run(0))
   const joints = createJoints(commands, propOf, poseOf)
   const queries = createQueries({
     module,
@@ -166,18 +178,30 @@ export async function createJoltDriver(options: JoltDriverOptions) {
       return true
     },
     add(id: number, body: Body) {
-      const slot = free.pop() ?? used++
+      runMany()
+      const before = commands.mark(),
+        slot = free.pop() ?? used++
       const generation = ((engines[slot] >>> GENERATION_SHIFT) + 1) % GENERATIONS
       engines[slot] = slot | (generation << GENERATION_SHIFT)
       owners[slot] = id
       asleep[slot] = Number(body.asleep || body.motion === 'static')
       setPlace(slot, body.position, body.rotation)
+      states.fill(0, STATE * slot + 7, STATE * slot + STATE)
       held.set(id, { slot, body })
       commands.add(engines[slot], body)
       if (body.motion === 'dynamic' && !body.asleep)
-        driver.setVelocity(id, body.linear, body.angular)
+        setSpeed(slot, body.linear, body.angular)
       // At once, so that the `add` of a shape Jolt refuses is what fails.
       if (!BUILT.has(body.shape.type)) return
+      try {
+        module.reserve(commands.length)
+      } catch (error) {
+        // Jolt read nothing of it: as if never asked, so that the next step runs.
+        commands.back(before)
+        held.delete(id)
+        free.push(slot)
+        throw error
+      }
       let refused = true
       try {
         refused = run(0, id)
@@ -216,22 +240,22 @@ export async function createJoltDriver(options: JoltDriverOptions) {
       const slot = dynamicSlot('setVelocity', id),
         speed = numbers('linear', linear, 3),
         spin = angular && numbers('angular', angular, 3)
-      commands.velocity(slot, speed)
-      states.set(speed, STATE * slot + 7)
-      if (!spin) return
-      commands.angularVelocity(slot, spin)
-      states.set(spin, STATE * slot + 10)
+      runMany()
+      setSpeed(slot, speed, spin)
     },
     impulse(id: number, impulse: ArrayLike<number>, point?: ArrayLike<number>) {
       const slot = dynamicSlot('impulse', id),
-        push = numbers('impulse', impulse, 3)
-      if (point) commands.impulseAt(slot, push, numbers('point', point, 3))
+        push = numbers('impulse', impulse, 3),
+        at = point && numbers('point', point, 3)
+      runMany()
+      if (at) commands.impulseAt(slot, push, at)
       else commands.impulse(slot, push)
     },
     teleport(id: number, position: ArrayLike<number>, rotation: ArrayLike<number>) {
       const slot = slotOf(id),
         place = numbers('position', position, 3),
         turn = unit('rotation', rotation, 4)
+      runMany()
       sent.delete(id)
       commands.teleport(slot, place, turn)
       setPlace(slot, place, turn)

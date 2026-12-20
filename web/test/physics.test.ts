@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fakeDevice } from '../../drivers/debris-gpu/fakeDevice.fixture.ts'
 import type { Fallback, Shape } from '../src/index.ts'
+import { KEPT_WORDS } from '../src/jolt/commands.ts'
 import { BODY_INDEX, OP } from '../src/jolt/index.ts'
 import { box, ground, near, open, sphere, steps } from './jolt.fixture.ts'
 
@@ -181,4 +182,49 @@ test('more bodies than the budget are refused, and a place freed is taken again'
   world.remove(first)
   add()
   world.step()
+})
+
+test('a shape too large for the memory is refused, and the world goes on without it', async () => {
+  const world = await open({ memoryBytes: 32 << 20 }),
+    samples = 2600
+  const ball = world.add({ shape: sphere(0.3), position: [0, 5, 0] })
+  const land: Shape = {
+    ...{ type: 'heightField', samples, scale: [1, 1, 1] },
+    heights: new Float32Array(samples ** 2),
+  }
+  // The first of its filter: the ground added next has the same one.
+  const add = () => world.add({ motion: 'static', shape: land, position: [0, 0, 0] })
+  assert.throws(add, /memoryBytes is too little/)
+  ground(world)
+  steps(world, 180)
+  near(world.pose(ball).position[1], 0.3)
+})
+
+test('commands written without a step are run once they are many', async () => {
+  const world = await open(),
+    ball = world.add({ shape: sphere(0.3), position: [0, 0, 0] })
+  let most = 0
+  for (let k = 0; k < KEPT_WORDS / 4; k++) {
+    world.teleport(ball, [k, 5, 0])
+    most = Math.max(most, world.jolt.commands.length)
+  }
+  assert.ok(most < KEPT_WORDS + 64 && world.jolt.commands.length < most, `${most} words waited`)
+  world.step()
+  near(world.pose(ball).position[0], KEPT_WORDS / 4 - 1)
+})
+
+test('an option left undefined is its default; a gravity of two numbers is refused', async () => {
+  const world = await open({ bodies: undefined, bodyPairs: undefined })
+  world.add({ shape: sphere(0.3), position: [0, 0, 0] })
+  world.step()
+  await assert.rejects(open({ gravity: [0, -9.8] }), /gravity is not 3 finite numbers/)
+})
+
+test('a body in the place of one that moved begins with no speed', async () => {
+  const world = await open(),
+    gone = world.add({ shape: sphere(0.3), position: [0, 5, 0], linear: [4, 0, 0] })
+  steps(world, 2)
+  world.remove(gone)
+  const still = world.add({ motion: 'static', shape: sphere(0.3), position: [0, 0, 0] })
+  assert.deepEqual(world.jolt.state(still).linear, [0, 0, 0])
 })

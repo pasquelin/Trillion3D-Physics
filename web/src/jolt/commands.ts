@@ -18,6 +18,9 @@ export const maskWords = (mask: bigint) => [Number(mask & 0xffffffffn), Number(m
 /** The ids the module gives the filters it defines itself: the first free one comes after. */
 const FIRST_FILTER = Object.keys(BUILT_IN_FILTER).length
 
+/** The words kept for the next commands; a longer lot's go once it has run. */
+export const KEPT_WORDS = 1 << 20
+
 /** A growable buffer of command words: a step's are written here, then run by the module at once. */
 export class CommandWriter {
   private words = new Uint32Array(1024)
@@ -124,6 +127,17 @@ export class CommandWriter {
   take() {
     const words = this.words.subarray(0, this.length)
     this.length = 0
+    if (this.words.length > KEPT_WORDS) {
+      this.words = new Uint32Array(1024)
+      this.floats = new Float32Array(this.words.buffer)
+    }
     return words
+  }
+  /** What `back` returns to: the words written so far and the filters they define. */
+  mark = () => ({ length: this.length, filters: this.filters.size })
+  /** Forgets what was written since `mark`, none of it taken. */
+  back(mark: { length: number; filters: number }) {
+    this.length = mark.length
+    for (const key of [...this.filters.keys()].slice(mark.filters)) this.filters.delete(key)
   }
 }

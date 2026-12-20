@@ -2,7 +2,7 @@
 // to the bodies of a driver that stops.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { BodyOptions } from '../src/body.ts'
+import type { Body, BodyOptions } from '../src/body.ts'
 import { ROLES } from '../src/roles.ts'
 import { route, UnservedRoleError } from '../src/router.ts'
 import { createWorld, type Fallback } from '../src/world.ts'
@@ -105,6 +105,26 @@ test('a body no other driver can take when its own stops is dropped, and said so
   world.step(1)
   assert.deepEqual(told, [{ driver: 'debris-gpu', reason: 'lost', moved: [], dropped: [id] }])
   assert.throws(() => world.pose(id), /no body has the id/)
+})
+
+test('a step of no time is refused before any driver acts', () => {
+  const jolt = fakeDriver('jolt'),
+    world = createWorld({ drivers: [jolt] })
+  for (const seconds of [0, -1, NaN, Infinity])
+    assert.throws(() => world.step(seconds), /seconds is .*, not a number above 0/)
+  assert.equal(jolt.steps, 0)
+})
+
+test('a static body put elsewhere is told to every driver at a turn of length 1, copied', () => {
+  const told: Body[] = [],
+    jolt = { ...fakeDriver('jolt'), teleport() {} },
+    gpu = { ...fakeDriver('debris-gpu'), addStatic: (_: number, body: Body) => void told.push(body) }
+  const world = createWorld({ drivers: [gpu, jolt] }),
+    id = world.add(ball({ motion: 'static' })),
+    place = [1, 2, 3]
+  world.teleport(id, place, [0, 2, 0, 0])
+  place[0] = 9
+  assert.deepEqual([told[1].position, told[1].rotation], [[1, 2, 3], [0, 1, 0, 0]])
 })
 
 test('debris take no push, whatever driver holds them: a game runs the same on every host', () => {
