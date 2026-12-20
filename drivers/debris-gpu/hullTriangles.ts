@@ -1,32 +1,35 @@
-/** A face of the hull being built: its corners, counter-clockwise seen from outside, its plane, and
- *  how far from that plane a point of the hull may read though it is on it. */
-type Face = { corners: [number, number, number]; normal: number[]; offset: number; skin: number }
+/** A face of the hull being built: its corners, counter-clockwise seen from outside, its normal, not of
+ *  unit length, and how much of a height over it, times that length, doubles may have made up. */
+type Face = { corners: [number, number, number]; normal: number[]; unsure: number }
 
-/** What 32 bits round a coordinate by, of its size. */
-const ROUNDED = 2 ** -24
-
-const edgesOf = ({ corners: [p, q, r] }: Face): [number, number][] => [
+type Edge = [number, number]
+const edgesOf = ({ corners: [p, q, r] }: Face): Edge[] => [
   [p, q],
   [q, r],
   [r, p],
 ]
 
-/**
- * The convex hull of `points`, three numbers a point, as triangles facing out: the hull of four
- * points, then each other point in turn joined to the rim of the faces it sees, which go. None for
- * points that bound no volume.
- */
-export function hullTriangles(points: ArrayLike<number>) {
-  const count = points.length / 3,
-    at = (k: number) => [points[3 * k], points[3 * k + 1], points[3 * k + 2]]
-  const minus = (a: number[], b: number[]) => a.map((v, k) => v - b[k]),
-    dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
-    cross = ([a, b, c]: number[], [x, y, z]: number[]) => [
-      b * z - c * y,
-      c * x - a * z,
-      a * y - b * x,
-    ]
-  /** The point `far` is the greatest of, and how great. */
+const minus = (a: number[], b: number[]) => a.map((v, k) => v - b[k])
+const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const cross = ([a, b, c]: number[], [x, y, z]: number[]) => [
+  b * z - c * y,
+  c * x - a * z,
+  a * y - b * x,
+]
+const sum = (a: number[]) => Math.abs(a[0]) + Math.abs(a[1]) + Math.abs(a[2])
+
+/** Whether point `k` is above `face`, on its outer side, with no rounding: every float of 32 bits is a
+ *  whole number of 2 ** -149. */
+function exactlyAbove(points: Float32Array, [p, q, r]: Face['corners'], k: number) {
+  const whole = (b: number, a: number) => BigInt(points[3 * b + a] * 2 ** 149),
+    from = (b: number) => [0, 1, 2].map((a) => whole(b, a) - whole(p, a))
+  const [[a, b, c], [x, y, z], [l, m, n]] = [q, r, k].map(from)
+  return (b * z - c * y) * l + (c * x - a * z) * m + (a * y - b * x) * n > 0n
+}
+
+/** The numbers of four points that bound a volume, the last above the face of the first three; none
+ *  where all are within a millionth of their extent of one plane. */
+function firstFour(count: number, at: (k: number) => number[]) {
   const farthest = (far: (p: number[]) => number) => {
     let best = 0,
       most = -Infinity
@@ -38,51 +41,71 @@ export function hullTriangles(points: ArrayLike<number>) {
   }
   const a = at(0),
     [b, long] = farthest((p) => Math.hypot(...minus(p, a))),
-    size = farthest((p) => Math.max(...p.map(Math.abs)))[1],
-    /** Nearer than this to a face, a point is on it. */
     skin = 1e-6 * long,
     along = minus(at(b), a),
-    [c, wide] = farthest((p) => Math.hypot(...cross(along, minus(p, a))) / long),
-    up = cross(along, minus(at(c), a)),
-    rise = (p: number[]) => dot(up, minus(p, a)) / Math.hypot(...up)
+    [c, wide] = farthest((p) => Math.hypot(...cross(along, minus(p, a))) / long)
   if (!(long > 0) || !(wide > skin)) return undefined
-  const [d, high] = farthest((p) => Math.abs(rise(p)))
+  const up = cross(along, minus(at(c), a)),
+    rise = (p: number[]) => dot(up, minus(p, a)) / Math.hypot(...up),
+    [d, high] = farthest((p) => Math.abs(rise(p)))
   if (!(high > skin)) return undefined
+  return rise(at(d)) > 0 ? [0, b, c, d] : [0, c, b, d]
+}
 
-  const faceOf = (...corners: [number, number, number]): Face | undefined => {
+/**
+ * The convex hull of `points`, three numbers a point, as triangles facing out: the hull of four
+ * points, then each other point in turn joined to the rim of the faces it is above, which go. Where
+ * doubles cannot tell the side a point is on, whole numbers do: the faces it is above are then one
+ * piece with one rim, however many points a flat face has. None for points that bound no volume.
+ */
+export function hullTriangles(points: ArrayLike<number>) {
+  const positions = Float32Array.from(points),
+    count = positions.length / 3,
+    at = (k: number) => [positions[3 * k], positions[3 * k + 1], positions[3 * k + 2]],
+    start = firstFour(count, at)
+  if (!start) return undefined
+
+  const faces = new Set<Face>(),
+    /** The face on the left of each edge, by the edge's two ends. */
+    beside = new Map<number, Face>(),
+    key = (p: number, q: number) => p * count + q,
+    extent = 2 * positions.reduce((most, v) => Math.max(most, Math.abs(v)), 0)
+  function join(...corners: Face['corners']) {
     const [p, q, r] = corners.map(at),
-      n = cross(minus(q, p), minus(r, p)),
-      length = Math.hypot(...n)
-    if (!(length > 0)) return undefined
-    const normal = n.map((v) => v / length)
-    // The thinner the face, the more its corners' rounding tilts its plane across the hull.
-    const longest = Math.max(...[minus(q, p), minus(r, p), minus(r, q)].map((v) => Math.hypot(...v)))
-    const tilt = (4 * ROUNDED * size * long * longest) / length
-    return { corners, normal, offset: dot(normal, p), skin: Math.max(skin, tilt) }
+      [u, v] = [minus(q, p), minus(r, p)]
+    // The bound of Shewchuk's `orient3d`, its terms each at the most they can be.
+    const face = { corners, normal: cross(u, v), unsure: 1e-15 * sum(u) * sum(v) * extent }
+    faces.add(face)
+    for (const [from, to] of edgesOf(face)) beside.set(key(from, to), face)
   }
-  const [e, g] = rise(at(d)) > 0 ? [c, b] : [b, c]
-  let faces = [faceOf(0, e, g), faceOf(0, g, d), faceOf(g, e, d), faceOf(e, 0, d)].filter(
-    (face) => face !== undefined,
-  )
+  const [a, b, c, d] = start
+  join(a, c, b)
+  join(a, b, d)
+  join(b, c, d)
+  join(c, a, d)
+
   for (let k = 0; k < count; k++) {
-    const above = ({ normal, offset, skin }: Face) => dot(normal, at(k)) - offset - skin
-    // From the face most below it, through the edges of those it sees: one piece, so one rim.
-    const first = faces.reduce((best, face) => (above(face) > above(best) ? face : best))
-    if (!(above(first) > 0)) continue
-    const seen = new Set([first]),
-      rim: [number, number][] = []
+    if (start.includes(k)) continue
+    const point = at(k)
+    const above = ({ corners, normal, unsure }: Face) => {
+      const height = dot(normal, minus(point, at(corners[0])))
+      return Math.abs(height) > unsure ? height > 0 : exactlyAbove(positions, corners, k)
+    }
+    const seen = new Set<Face>(),
+      rim: Edge[] = []
+    for (const face of faces)
+      if (above(face)) {
+        seen.add(face)
+        break
+      }
     for (const face of seen)
       for (const [p, q] of edgesOf(face)) {
-        const next = faces.find((one) => edgesOf(one).some(([s, t]) => s === q && t === p))
-        if (next && (seen.has(next) || above(next) > 0)) seen.add(next)
+        const next = beside.get(key(q, p))!
+        if (seen.has(next) || above(next)) seen.add(next)
         else rim.push([p, q])
       }
-    faces = faces
-      .filter((face) => !seen.has(face))
-      .concat(rim.map(([p, q]) => faceOf(p, q, k)).filter((face) => face !== undefined))
+    for (const face of seen) faces.delete(face)
+    for (const [p, q] of rim) join(p, q, k)
   }
-  return {
-    positions: Float32Array.from(points),
-    indices: Uint32Array.from(faces.flatMap(({ corners }) => corners)),
-  }
+  return { positions, indices: Uint32Array.from([...faces].flatMap(({ corners }) => corners)) }
 }

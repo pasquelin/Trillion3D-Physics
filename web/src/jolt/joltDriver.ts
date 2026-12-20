@@ -141,17 +141,19 @@ export async function createJoltDriver(options: JoltDriverOptions) {
     if (module.droppedEvents()) warn(`Jolt lost contacts: a step tells ${EVENTS} at most`)
     for (const budgetName of module.overflow())
       warn(`Jolt missed contacts: the budget "${budgetName}" is too small`)
+    // Each said once as it is, its body out of the world: not kept to be told from the next.
     for (const id of module.diverged().map(bodyOf))
-      if (id !== undefined) warn(`Jolt lost the body ${id}: its place is no finite number`)
+      if (id !== undefined) onWarning?.(`Jolt lost the body ${id}: its place is no finite number`)
     const refused = module.refused().map(bodyOf)
     for (const id of refused)
-      if (id !== undefined && id !== added) warn(`Jolt refused the shape of the body ${id}`)
+      if (id !== undefined && id !== added)
+        onWarning?.(`Jolt refused the shape of the body ${id}`)
     return added !== undefined && refused.includes(added)
   }
   /** Runs the waiting commands once they are many: a game that writes without a step, its world
    *  paused, would have them grow for ever. */
   const runMany = () => void (commands.length > KEPT_WORDS && run(0))
-  const joints = createJoints(commands, propOf, poseOf)
+  const joints = createJoints(commands, propOf, poseOf, runMany)
   const queries = createQueries({
     module,
     bodyOf,
@@ -188,13 +190,11 @@ export async function createJoltDriver(options: JoltDriverOptions) {
       setPlace(slot, body.position, body.rotation)
       states.fill(0, STATE * slot + 7, STATE * slot + STATE)
       held.set(id, { slot, body })
-      commands.add(engines[slot], body)
-      if (body.motion === 'dynamic' && !body.asleep)
-        setSpeed(slot, body.linear, body.angular)
-      // At once, so that the `add` of a shape Jolt refuses is what fails.
-      if (!BUILT.has(body.shape.type)) return
+      const built = BUILT.has(body.shape.type)
       try {
-        module.reserve(commands.length)
+        commands.add(engines[slot], body)
+        if (body.motion === 'dynamic' && !body.asleep) setSpeed(slot, body.linear, body.angular)
+        if (built) module.reserve(commands.length)
       } catch (error) {
         // Jolt read nothing of it: as if never asked, so that the next step runs.
         commands.back(before)
@@ -202,6 +202,8 @@ export async function createJoltDriver(options: JoltDriverOptions) {
         free.push(slot)
         throw error
       }
+      // At once, so that the `add` of a shape Jolt refuses is what fails.
+      if (!built) return
       let refused = true
       try {
         refused = run(0, id)

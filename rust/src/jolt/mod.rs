@@ -1,6 +1,6 @@
 //! The Jolt driver: rigid bodies in Jolt Physics, and the raw command words of all the rest.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, hash_map::Entry};
 
 use crate::{BodyId, Error};
 
@@ -97,9 +97,9 @@ impl Jolt {
     }
 
     /// The pose records written of bodies raw words added, by the last step and by what ran since, the
-    /// newest of each body: the engine id, with
-    /// [`ASLEEP_BIT`](layout::ASLEEP_BIT) as it falls asleep, then the bits of its position,
-    /// rotation, linear and angular speed. A body at rest writes none.
+    /// newest of each body: the engine id, with [`ASLEEP_BIT`](layout::ASLEEP_BIT) as it falls
+    /// asleep, then the bits of its position, rotation, linear and angular speed. A body at rest
+    /// writes none.
     pub fn raw_poses(&self) -> &[[u32; layout::POSE_WORDS as usize]] {
         &self.strangers
     }
@@ -119,11 +119,12 @@ impl Jolt {
                 if self.slots.take_in(record) {
                     continue;
                 }
-                let next = self.strangers.len();
-                let engine = record[0] & !layout::ASLEEP_BIT;
-                match *self.stranger_at.entry(engine).or_insert(next) {
-                    at if at == next => self.strangers.push(*record),
-                    at => self.strangers[at] = *record,
+                match self.stranger_at.entry(record[0] & !layout::ASLEEP_BIT) {
+                    Entry::Occupied(at) => self.strangers[*at.get()] = *record,
+                    Entry::Vacant(at) => {
+                        at.insert(self.strangers.len());
+                        self.strangers.push(*record);
+                    }
                 }
             }
         });
@@ -173,6 +174,24 @@ impl Jolt {
     fn run_many(&mut self) -> Result<(), String> {
         if self.words.as_slice().len() > words::KEPT {
             self.flush(None)?;
+        }
+        Ok(())
+    }
+
+    fn write_speed(
+        &mut self,
+        id: BodyId,
+        linear: [f32; 3],
+        angular: Option<[f32; 3]>,
+    ) -> Result<(), String> {
+        let slot = self.slot(id)?;
+        self.words.velocity(slot, linear);
+        if let Some(angular) = angular {
+            self.words.angular_velocity(slot, angular);
+        }
+        if let Some(state) = self.slots.state_mut(id) {
+            state.linear = linear;
+            state.angular = angular.unwrap_or(state.angular);
         }
         Ok(())
     }

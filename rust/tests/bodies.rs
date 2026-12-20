@@ -239,6 +239,22 @@ fn a_body_of_raw_words_has_one_pose_record_however_many_queries_follow() {
 }
 
 #[test]
+fn a_shape_refused_is_heard_of_however_many_words_it_takes() {
+    let physics = &mut *world();
+    // All in one plane: a hull of no volume, in over a million words.
+    let points = (0..400_000_u32)
+        .map(|k| [(k % 1000) as f32 * 0.01, 0.0, (k / 1000) as f32 * 0.01])
+        .collect();
+    let flat = Body {
+        shape: Shape::Hull { points },
+        position: [900.0, 50.0, 0.0],
+        ..Body::default()
+    };
+    assert!(physics.add(flat).is_err());
+    physics.step(STEP).unwrap();
+}
+
+#[test]
 fn a_query_gives_no_id_to_a_body_of_raw_words() {
     let physics = &mut *world();
     let place = [600.0, 5.0, 0.0];

@@ -40,7 +40,8 @@ impl Driver for Jolt {
         let engine = self.slots.take(id, body);
         self.words.add(engine, body);
         if body.motion == Motion::Dynamic && !body.asleep {
-            self.set_velocity(id, body.linear, Some(body.angular))?;
+            // Runs nothing: the `run` below is what hears of a shape Jolt refuses.
+            self.write_speed(id, body.linear, Some(body.angular))?;
         }
         let lack = match body.shape {
             Shape::Hull { .. } => "it has no volume",
@@ -115,16 +116,8 @@ impl Driver for Jolt {
         linear: [f32; 3],
         angular: Option<[f32; 3]>,
     ) -> Result<(), String> {
-        let slot = self.slot(id)?;
-        self.words.velocity(slot, linear);
-        if let Some(angular) = angular {
-            self.words.angular_velocity(slot, angular);
-        }
-        if let Some(state) = self.slots.state_mut(id) {
-            state.linear = linear;
-            state.angular = angular.unwrap_or(state.angular);
-        }
-        self.run_many()
+        self.run_many()?;
+        self.write_speed(id, linear, angular)
     }
 
     fn impulse(
@@ -134,11 +127,12 @@ impl Driver for Jolt {
         point: Option<[f32; 3]>,
     ) -> Result<(), String> {
         let slot = self.slot(id)?;
+        self.run_many()?;
         match point {
             Some(point) => self.words.impulse_at(slot, impulse, point),
             None => self.words.impulse(slot, impulse),
         }
-        self.run_many()
+        Ok(())
     }
 
     fn move_to(
@@ -163,9 +157,10 @@ impl Driver for Jolt {
         rotation: [f32; 4],
     ) -> Result<(), String> {
         let slot = self.slot(id)?;
+        self.run_many()?;
         self.sent.remove(&id);
         self.words.teleport(slot, position, rotation);
         self.slots.place(id, position, rotation);
-        self.run_many()
+        Ok(())
     }
 }

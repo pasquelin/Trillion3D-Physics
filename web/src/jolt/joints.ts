@@ -90,6 +90,8 @@ export function createJoints(
   commands: CommandWriter,
   propOf: PropOf,
   poseOf: (id: number) => Pose,
+  /** Called before a command is written: runs those that wait once they are many. */
+  runMany: () => void,
 ) {
   const held = new Map<number, { slot: number; type: JointOptions['type']; ends: number[] }>(),
     free: number[] = []
@@ -129,6 +131,7 @@ export function createJoints(
         normal = across(axis),
         limits = moves ? limitsOf(type, options.limits) : [0, 0],
         { mode, target, maxForce } = motorWords(type, moves ? options.motor : undefined)
+      runMany()
       const one = end(a, point, axis, normal),
         other = end(b, point, axis, normal),
         slot = free.pop() ?? used++,
@@ -144,7 +147,9 @@ export function createJoints(
     },
     /** Takes a joint out; its bodies are woken. */
     removeJoint(id: number) {
-      commands.put([OP.unjoint, jointOf(id).slot])
+      const { slot } = jointOf(id)
+      runMany()
+      commands.put([OP.unjoint, slot])
       drop(id)
     },
     /** Drives a hinge or a slider by `motor`, or lets it free without one. */
@@ -153,6 +158,7 @@ export function createJoints(
       if (type !== 'hinge' && type !== 'slider')
         throw new RangeError(`a ${type} joint has no motor`)
       const { mode, target, maxForce } = motorWords(type, motor)
+      runMany()
       commands.put([OP.motor, slot, mode, 0], [target, maxForce])
     },
     /** Forgets the joints of a body that leaves: the module takes them out with it. */

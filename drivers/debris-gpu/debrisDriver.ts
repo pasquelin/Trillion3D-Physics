@@ -166,10 +166,10 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
   /** The farthest a body may have gone since its record was written: at its speed, and falling. */
   function goneSince({ slot, when }: Held) {
     const late = clock - when,
-      at = DEBRIS_BODY_FLOATS * slot,
-      speed = Math.hypot(...records.subarray(at + DEBRIS_AT.linear, at + DEBRIS_AT.linear + 3))
-    const pull = Math.hypot(gravity[0], gravity[1], gravity[2])
-    return late * (speed + pull * Math.abs(records[at + DEBRIS_AT.gravityScale]) * late)
+      record = recordOf(slot),
+      speed = Math.hypot(...record.subarray(DEBRIS_AT.linear, DEBRIS_AT.linear + 3)),
+      pull = Math.hypot(gravity[0], gravity[1], gravity[2])
+    return late * (speed + pull * Math.abs(record[DEBRIS_AT.gravityScale]) * late)
   }
   const stopped = () => loss.reason ?? unfit ?? unmet.values().next().value
 
@@ -239,7 +239,9 @@ export async function createDebrisDriver(options: DebrisDriverOptions) {
       if (!gone) return
       for (const one of held.values()) {
         const record = recordOf(one.slot)
-        if (!touches(record, one.from, gone, one.rests ? 0 : goneSince(one))) continue
+        // A step recorded and not submitted still has its ground: where it ends is not known yet.
+        const reach = one.rests ? 0 : recorded ? Infinity : goneSince(one)
+        if (!touches(record, one.from, gone, reach)) continue
         if (one.rests) flying++
         one.rests = false
         // Told so as well: a driver that stops now gives its bodies to the next by these records.
