@@ -123,8 +123,8 @@ add_executable(${NAME} ${PHYSICS_SOURCES} drivers/jolt/world/heap.cpp ${SOURCES}
 target_include_directories(${NAME} PRIVATE drivers/jolt)
 target_link_libraries(${NAME} PRIVATE Jolt)
 set_target_properties(${NAME} PROPERTIES SUFFIX ".wasm")
-# Jolt is built without RTTI: a constraint of ours derived from its classes (`keptPath.cpp`) too.
 target_compile_definitions(${NAME} PRIVATE ${MODULES})
+# Jolt is built without RTTI: a constraint of ours derived from its classes (`keptPath.cpp`) too.
 target_compile_options(${NAME} PRIVATE -O3 -msimd128 -fno-rtti)
 target_link_options(${NAME} PRIVATE
   -O3 -msimd128 --no-entry ${THREAD_OPTIONS}

@@ -127,9 +127,12 @@ test('a device lost in mid-flight: debris go on in Jolt from where they were las
   await gpu.lose('driver reset')
   world.step()
   assert.deepEqual(told, [
-    ...[{ driver: 'debris-gpu', reason: 'the GPU device was lost: driver reset', moved: [id] }].map(
-      (one) => ({ ...one, dropped: [] }),
-    ),
+    {
+      driver: 'debris-gpu',
+      reason: 'the GPU device was lost: driver reset',
+      moved: [id],
+      dropped: [],
+    },
   ])
   const { position, exact } = world.pose(id)
   // Read last at step 30, half a second into its fall; one step of Jolt since.

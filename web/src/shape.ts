@@ -49,7 +49,8 @@ function checkedPart({ shape, position = [0, 0, 0], rotation = [0, 0, 0, 1] }: P
   const own = checkedShape(shape)
   if (!isPrimitive(own)) throw new RangeError(`a compound has no "${own.type}" part`)
   return {
-    ...{ shape: own, position: numbers('a part position', position, 3) },
+    shape: own,
+    position: numbers('a part position', position, 3),
     rotation: unit('a part rotation', rotation, 4),
   }
 }
@@ -110,7 +111,10 @@ export function checkedShape(shape: Shape): Shape {
         quads = (samples - 1) ** 2
       if (holes && holes.length !== quads) throw new RangeError(`holes is not ${quads} values`)
       return {
-        ...{ type: 'heightField', samples, heights, scale: fieldScale(shape.scale) },
+        type: 'heightField',
+        samples,
+        heights,
+        scale: fieldScale(shape.scale),
         ...(holes && { holes: Uint8Array.from(holes, (hole) => (hole ? 1 : 0)) }),
       }
     }

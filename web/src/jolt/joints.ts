@@ -1,6 +1,7 @@
 // Joints between two bodies, or a body and the world, as JOINT's words.
 import { from, numbers, unit } from '../check.ts'
-import type { Body, BodyState } from '../body.ts'
+import type { Body } from '../body.ts'
+import type { Pose } from '../driver.ts'
 import type { CommandWriter } from './commands.ts'
 import { JOINT, MOTOR, NO_INDEX, OP } from './layout.ts'
 
@@ -38,7 +39,7 @@ export type JointOptions = {
 )
 
 /** What the joints ask of the driver: a prop by its id, an error for another body. */
-type PropOf = (id: number) => { engine: number; body: Body; state: BodyState }
+type PropOf = (id: number) => { engine: number; body: Body }
 
 /** `v` turned by the opposite of the unit quaternion `q`. */
 function unturned([x, y, z, w]: ArrayLike<number> & Iterable<number>, v: readonly number[]) {
@@ -85,7 +86,11 @@ function limitsOf(type: 'hinge' | 'slider', limits: readonly [number, number] | 
   return [low, high]
 }
 
-export function createJoints(commands: CommandWriter, propOf: PropOf) {
+export function createJoints(
+  commands: CommandWriter,
+  propOf: PropOf,
+  poseOf: (id: number) => Pose,
+) {
   const held = new Map<number, { slot: number; type: JointOptions['type']; ends: number[] }>(),
     free: number[] = []
   let used = 0,
@@ -93,10 +98,10 @@ export function createJoints(commands: CommandWriter, propOf: PropOf) {
 
   function end(id: number | undefined, point: number[], axis: number[], normal: number[]) {
     if (id === undefined) return { engine: NO_INDEX, frame: [...point, ...axis, ...normal] }
-    const { engine, state } = propOf(id),
-      turn = Array.from(state.rotation),
-      from = point.map((value, k) => value - state.position[k])
-    return { engine, frame: [from, axis, normal].flatMap((v) => unturned(turn, v)) }
+    const { engine } = propOf(id),
+      { position, rotation } = poseOf(id),
+      from = point.map((value, k) => value - position[k])
+    return { engine, frame: [from, axis, normal].flatMap((v) => unturned(rotation, v)) }
   }
   const jointOf = (id: number) => {
     const joint = held.get(id)

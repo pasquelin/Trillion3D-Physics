@@ -110,13 +110,11 @@ test('debris that ask for contacts or a sweep go to Jolt; the others tell no con
     onFallback: (fallback) => told.push(fallback),
   })
   const floor = world.add({
-    ...{
-      motion: 'static',
-      shape: box(9, 1, 9),
-      position: [0, -1, 0],
-      contacts: true,
-      restitution: 0,
-    },
+    motion: 'static',
+    shape: box(9, 1, 9),
+    position: [0, -1, 0],
+    contacts: true,
+    restitution: 0,
   })
   const piece = {
     role: 'debris',

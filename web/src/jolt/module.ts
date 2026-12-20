@@ -58,7 +58,10 @@ export type JoltBudget = {
 }
 
 export const DEFAULT_BUDGET: Readonly<JoltBudget> = {
-  ...{ bodies: 16384, memoryBytes: 128 << 20, bodyPairs: 65536, contactConstraints: 32768 },
+  bodies: 16384,
+  memoryBytes: 128 << 20,
+  bodyPairs: 65536,
+  contactConstraints: 32768,
 }
 
 const PAGE = 65536
@@ -106,8 +109,13 @@ export async function openJolt(
   const { bodies, bodyPairs, contactConstraints } = budget,
     { step, restitutionThreshold } = settings
   const refused = jolt.jolt_init(
-    ...([bodies, bodyPairs, contactConstraints] as const),
-    ...([TEMP_BYTES, 1, step, restitutionThreshold] as const),
+    bodies,
+    bodyPairs,
+    contactConstraints,
+    TEMP_BYTES,
+    1,
+    step,
+    restitutionThreshold,
   )
   if (refused) throw new Error('The Jolt module did not start.')
   const buffer = (which: number, words: number) => {
