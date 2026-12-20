@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Shape } from '../../web/src/body.ts'
-import { roundError, staticTriangles, type Triangles } from './staticTriangles.ts'
+import { placed, roundError, staticTriangles, type Triangles } from './staticTriangles.ts'
 
 const trianglesOf = (shape: Shape) => {
   const { positions, indices } = staticTriangles(shape) as Triangles
@@ -110,6 +110,40 @@ test('a hull with flat faces of many points, turned any way, is met by that hull
         assert.equal(triangles.length, 4 * sides - 4, what)
         assert.ok(Math.abs(volumeOf(triangles) / volume - 1) < 1e-4, what)
       }
+})
+
+test('a bar with rounded edges, straight or turned, is met by a closed hull of its own volume', () => {
+  let seed = 5
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  for (let n = 0; n < 120; n++) {
+    const [long, high, wide] = [1 + 19 * random(), 0.05 + 0.5 * random(), 0.05 + 0.5 * random()],
+      radius = Math.min(high, wide) * (0.05 + 0.3 * random()),
+      segments = 1 + (n % 6)
+    // Its section: a quarter of a circle at each corner.
+    const ring = [0, 1, 2, 3].flatMap((corner) =>
+      Array.from({ length: segments + 1 }, (_, k) => {
+        const turn = (Math.PI / 2) * (corner + k / segments),
+          [x, y] = [corner % 3 ? -1 : 1, corner < 2 ? 1 : -1]
+        return [
+          x * (wide / 2 - radius) + radius * Math.cos(turn),
+          y * (high / 2 - radius) + radius * Math.sin(turn),
+        ]
+      }),
+    )
+    const area = ring.reduce((sum, [x, y], k) => {
+      const [X, Y] = ring[(k + 1) % ring.length]
+      return sum + (x * Y - X * y) / 2
+    }, 0)
+    const turn = n % 2 ? [random(), random(), random(), random()] : [0, 0, 0, 1],
+      length = Math.hypot(...turn)
+    const points = placed(
+      ring.flatMap(([x, y]) => [x, y, -long / 2, x, y, long / 2]),
+      [0, 0, 0],
+      turn.map((v) => v / length),
+    )
+    const volume = volumeOf(trianglesOf({ type: 'hull', points }))
+    assert.ok(Math.abs(volume / (area * long) - 1) < 1e-4, `bar ${n}: ${volume}`)
+  }
 })
 
 test('a compound is met by its parts, each where it stands', () => {

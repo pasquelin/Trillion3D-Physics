@@ -200,6 +200,7 @@ impl Jolt {
                 "a joint holds two different bodies".into(),
             )));
         }
+        self.run_many().map_err(Self::failed)?;
         let one = self.prop("add_joint", a)?;
         let other = b.map(|b| self.prop("add_joint", b)).transpose()?;
         if one.motion != Motion::Dynamic && other.is_none_or(|b| b.motion != Motion::Dynamic) {
@@ -255,6 +256,7 @@ impl Jolt {
     }
 
     pub(crate) fn remove_joint(&mut self, id: JointId) -> Result<(), Error> {
+        self.run_many().map_err(Self::failed)?;
         let Held { slot, .. } = self
             .joints
             .held
@@ -274,6 +276,7 @@ impl Jolt {
             });
         }
         let (mode, drive) = motor_words(kind, motor).map_err(refused_by("set_motor"))?;
+        self.run_many().map_err(Self::failed)?;
         self.words.words(&[layout::MOTOR, slot, mode, 0]);
         self.words.floats(&drive);
         Ok(())

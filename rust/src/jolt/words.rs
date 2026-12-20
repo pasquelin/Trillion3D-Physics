@@ -12,6 +12,9 @@ const DYNAMIC: u32 = 2;
 /// The filters the library defines itself take the first ids (`filters.cpp`, `clearFilters`).
 const FIRST_FILTER: usize = 4;
 
+/// The words whose memory is kept from one run to the next, 4 MB: those of one large mesh are not.
+pub const KEPT: usize = 1 << 20;
+
 /// The flags that are on, in one word.
 fn flags_on<const N: usize>(flags: [(bool, u32); N]) -> u32 {
     flags
@@ -19,9 +22,6 @@ fn flags_on<const N: usize>(flags: [(bool, u32); N]) -> u32 {
         .filter(|(on, _)| *on)
         .fold(0, |word, (_, flag)| word | flag)
 }
-
-/// The words whose memory is kept from one run to the next, 4 MB: those of one large mesh are not.
-pub const KEPT: usize = 1 << 20;
 
 #[derive(Default)]
 pub struct Words {
