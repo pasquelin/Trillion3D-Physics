@@ -119,3 +119,22 @@ test('a hull of no volume is refused; a mesh may be kinematic, a height field ma
     /"heightField" is static alone/,
   )
 })
+
+test('fast debris do not pass through a floor of triangles, which has no thickness', async () => {
+  const world = await open()
+  const floor: Shape = {
+    ...{ type: 'mesh', indices: [0, 1, 2, 0, 2, 3] },
+    positions: [-20, 0, -20, -20, 0, 20, 20, 0, 20, 20, 0, -20],
+  }
+  world.add({ motion: 'static', shape: floor, position: [0, 0, 0] })
+  // Sticks whose fall crosses a whole thickness in one step, each from its own height.
+  const sticks = Array.from({ length: 60 }, (_, k) =>
+    world.add({
+      ...{ role: 'debris', shape: box(0.05, 0.05, 0.25) },
+      ...{ position: [(k % 10) * 2 - 9, 4 + k * 0.037, Math.floor(k / 10) * 2 - 5], velocity: [0, -8, 0] },
+    }),
+  )
+  steps(world, 300)
+  const under = sticks.filter((id) => world.pose(id).position[1] < -0.1)
+  assert.equal(under.length, 0, `${under.length} of 60 fell through`)
+})

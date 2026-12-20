@@ -87,7 +87,7 @@ const ball = physics.add({ shape: { type: 'sphere', radius: 0.3 }, position: [0,
 | `gravityScale` | factor on gravity | 1 |
 | `damping` | speed lost a second, `[linear, angular]` | `[0.01, 0]` |
 | `maxAngularVelocity` | rad/s | 20 pi |
-| `continuous` | swept along its move, so it passes through nothing | `false` |
+| `continuous` | swept along its move, so it passes through nothing; Jolt always sweeps `debris` | `false` |
 | `contacts` | the body hears its contacts ([below](#contacts-and-sensors)) | `false`, and `true` for a sensor |
 | `sensor` | the body stops nothing and nothing stops it | `false` |
 | `filter` | what the body stops and senses ([below](#collision-filters)) | every body stops every other |
