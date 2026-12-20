@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "..",
+    "outDir": "build"
+  },
+  "include": ["src", "../drivers/debris-gpu/index.ts", "../drivers/debris-gpu/worker.ts"]
+}

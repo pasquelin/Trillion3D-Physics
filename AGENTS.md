@@ -40,10 +40,10 @@ bounded lot each with its files named; none stages, amends, stashes, resets, swi
    request (`Closes #n`).
 6. Every To-do and Proof item of the issue is delivered; none left out without the boss's yes.
 7. **Jolt is consumed, never edited.** `JoltPhysics/` is the pinned upstream; a need Jolt does not
-   meet is met in `src/` through its public API. A new pin is its own issue, with
+   meet is met in `drivers/jolt/` through its public API. A new pin is its own issue, with
    THIRD_PARTY_NOTICES.md and the engine's caches in mind (a new Jolt is a new cook).
-   `src/layout.h`, `src/hypot.h` and `src/waveModel.h` are printed by the engine
-   (`scripts/build/generate-shared-rules.ts`) and change only there.
+   `drivers/jolt/world/layout.h`, `drivers/jolt/world/hypot.h` and `drivers/jolt/water/waveModel.h`
+   are printed by the engine (`scripts/build/generate-shared-rules.ts`) and change only there.
 8. Commits: no trailer, co-author, tool name or forced identity.
 9. **Before a merge**, on the diff that merges: the `simplify` review, then the `code-review` one,
    by sessions that wrote none of it; cure and repeat until a round finds no high or medium defect,
